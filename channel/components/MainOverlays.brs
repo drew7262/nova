@@ -189,7 +189,9 @@ sub showAlert(n as Object)
     m.alertTitle.text = n.title
     m.alertBody.text = n.body
     m.alertScreen.visible = true
-    m.prevOverlay = m.overlay
+    ' A second alert replaces the first: keep the screen the first one covered.
+    ' Saving "alert" here would send every later key to a hidden alert.
+    if m.overlay <> "alert" then m.prevOverlay = m.overlay
     m.overlay = "alert"
     m.alertScreen.setFocus(true)
 end sub
