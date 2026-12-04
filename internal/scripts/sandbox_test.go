@@ -23,6 +23,7 @@ func (f *fakeHost) TVInput(context.Context, string) error                  { ret
 func (f *fakeHost) TVKey(context.Context, string) error                    { return nil }
 func (f *fakeHost) TVPower(context.Context, string) (string, error)        { return "PowerOn", nil }
 func (f *fakeHost) TVStatus(context.Context) (map[string]any, error)       { return map[string]any{}, nil }
+func (f *fakeHost) TVMode(context.Context, string, string) error           { return nil }
 func (f *fakeHost) SidecardSet(context.Context, store.Sidecard) error      { return nil }
 func (f *fakeHost) SidecardAppend(context.Context, string, string, string) error {
 	return nil

@@ -53,6 +53,7 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 		"config_path":   s.cfgPath,
 		"youtube":       map[string]any{"api_key_set": s.cfg.YouTube.APIKey != "", "client_id": s.cfg.YouTube.ClientID, "client_secret_set": s.cfg.YouTube.ClientSecret != "", "signed_in": s.cfg.YouTube.RefreshToken != "", "region": s.cfg.YouTube.Region, "channels": s.cfg.YouTube.Channels},
 		"update":        map[string]any{"repo": s.cfg.Update.Repo, "token_set": s.cfg.Update.Token != "", "auto": s.cfg.Update.Auto, "quiet_hours": s.cfg.Update.QuietHours},
+		"plane":         s.cfg.Plane,
 		"version":       s.version,
 	})
 }
@@ -189,7 +190,7 @@ func (s *Server) handleTVInputs(w http.ResponseWriter, r *http.Request) {
 type Tile struct {
 	ID        string `json:"id"`
 	Label     string `json:"label"`
-	Kind      string `json:"kind"` // input | app | youtube
+	Kind      string `json:"kind"` // input | app | youtube | mirror
 	Action    string `json:"action"`
 	Icon      string `json:"icon,omitempty"`
 	ContentID string `json:"content_id,omitempty"`
@@ -234,7 +235,13 @@ func (s *Server) handleTVTiles(w http.ResponseWriter, r *http.Request) {
 	if s.yt != nil && s.yt.Enabled() {
 		tiles = append(tiles, Tile{ID: "youtube-browse", Label: "YouTube Browse", Kind: "youtube", Action: "", Icon: "/api/v1/tv/apps/837/icon"})
 	}
-	out := map[string]any{"tiles": tiles}
+	for _, n := range s.mirrors.Names() {
+		if mi := s.mirrors.Get(n); mi != nil {
+			site := mi.Site()
+			tiles = append(tiles, Tile{ID: "mirror:" + site.Name, Label: site.Label, Kind: "mirror", Action: site.Name})
+		}
+	}
+	out := map[string]any{"tiles": tiles, "plane": s.planeInfo()}
 	if err != nil {
 		out["apps_error"] = err.Error()
 	}

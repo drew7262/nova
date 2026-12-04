@@ -72,6 +72,7 @@ func main() {
 	write(dir, "splash_hd.png", 1280, 720, true)
 	write(dir, "splash_sd.png", 720, 480, true)
 	write(dir, "tile_bg.png", 32, 32, false)
+	writeNinePatch(filepath.Join(dir, "rounded.9.png"), 18)
 	writeChime(filepath.Join(filepath.Dir(dir), "sounds", "chime.wav"))
 }
 
@@ -108,4 +109,54 @@ func writeChime(path string) {
 		binary.Write(f, binary.LittleEndian, h)
 	}
 	binary.Write(f, binary.LittleEndian, samples)
+}
+
+// writeNinePatch writes a white rounded rectangle as a Roku 9-patch (1 px
+// marker border: top/left black runs mark the stretchable middle). Posters
+// tint it with blendColor, so one image serves every panel colour.
+func writeNinePatch(path string, radius int) {
+	size := radius*2 + 32 // content size; +2 for the marker border
+	img := image.NewNRGBA(image.Rect(0, 0, size+2, size+2))
+	white := color.NRGBA{0xFF, 0xFF, 0xFF, 0xFF}
+	for y := 0; y < size; y++ {
+		for x := 0; x < size; x++ {
+			// Distance from the nearest corner centre, for anti-aliased corners.
+			cx, cy := float64(x)+0.5, float64(y)+0.5
+			fr := float64(radius)
+			dx, dy := 0.0, 0.0
+			if cx < fr {
+				dx = fr - cx
+			} else if cx > float64(size)-fr {
+				dx = cx - (float64(size) - fr)
+			}
+			if cy < fr {
+				dy = fr - cy
+			} else if cy > float64(size)-fr {
+				dy = cy - (float64(size) - fr)
+			}
+			d := math.Hypot(dx, dy)
+			a := 1.0
+			if d > fr {
+				a = 0
+			} else if d > fr-1 {
+				a = fr - d
+			}
+			c := white
+			c.A = uint8(a * 255)
+			img.SetNRGBA(x+1, y+1, c)
+		}
+	}
+	black := color.NRGBA{0, 0, 0, 0xFF}
+	for i := radius + 1; i <= size-radius; i++ {
+		img.SetNRGBA(i, 0, black) // top: horizontal stretch
+		img.SetNRGBA(0, i, black) // left: vertical stretch
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		panic(err)
+	}
 }

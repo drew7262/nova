@@ -59,6 +59,9 @@ sub init()
     m.notifGrid.observeField("itemSelected", "onNotifSelected")
     m.ytGrid.observeField("itemSelected", "onVideoSelected")
     layoutRight()
+    initPlane()
+    m.rail.observeField("itemFocused", "onActivity")
+    m.todos.observeField("itemFocused", "onActivity")
 
     m.rail.observeField("itemSelected", "onTileSelected")
     m.todos.observeField("itemSelected", "onTodoSelected")
@@ -119,6 +122,12 @@ sub handleArgs(args as Object)
         openNotifications()
     else if args.nova = "youtube" then
         openYouTube()
+    else if args.nova = "plane" then
+        name = ""
+        if args.mirror <> invalid then name = args.mirror
+        enterPlane(name, false)
+    else if args.nova = "dashboard" then
+        exitPlane(false)
     end if
 end sub
 
@@ -137,7 +146,9 @@ sub onTick()
     m.clock.text = h12.ToStr() + ":" + mm
     m.ampm.text = ampm
     m.date.text = dt.AsDateStringLoc("full")
-    tickOverlays(CreateObject("roDateTime").AsSeconds())
+    now = CreateObject("roDateTime").AsSeconds()
+    tickOverlays(now)
+    tickPlane(now)
 end sub
 
 ' ---------- HTTP plumbing ----------
@@ -168,7 +179,7 @@ sub onApi(ev as Object)
         if r.code = 401 then msg = "bad API token (press * to fix)"
         m.status.text = shortUrl(m.cfg.server_url) + "   ·   " + msg
         print "[nova] api "; tag; " failed: "; msg
-        if tag = "action" or tag = "toggle" or tag = "delete" or tag = "scriptrun" then showToast("Failed: " + msg)
+        if tag = "action" or tag = "toggle" or tag = "delete" or tag = "scriptrun" or tag = "mode" then showToast("Failed: " + msg)
         if tag = "yt" then ytMessage(msg)
         return
     end if
@@ -208,6 +219,10 @@ sub onApi(ev as Object)
         onScripts(r.json)
     else if tag = "scriptrun" then
         onScriptRun(r.json)
+    else if tag = "planenotifs" then
+        onPlaneNotifs(r.json)
+    else if tag = "mode" then
+        ' Mode reported; nothing to paint.
     else if tag = "ytstatus" then
         if r.json <> invalid and r.json.channels <> invalid then
             m.ytChannels = r.json.channels
@@ -240,6 +255,7 @@ end sub
 
 sub onTiles(json as Object)
     if json = invalid or json.tiles = invalid then return
+    if json.plane <> invalid then applyPlaneConfig(json.plane)
     content = CreateObject("roSGNode", "ContentNode")
     for each t in json.tiles
         n = content.CreateChild("ContentNode")
@@ -387,6 +403,9 @@ sub onTileSelected()
         return
     else if c.kind = "youtube" then
         openYouTube()
+        return
+    else if c.kind = "mirror" then
+        enterPlane(c.action, true)
         return
     end if
     showToast(c.title + "...")
@@ -549,6 +568,7 @@ end sub
 
 function onKeyEvent(key as String, press as Boolean) as Boolean
     if not press then return false
+    onActivity()
     if m.top.isScreensaver then return false
     if m.overlay <> "" then return overlayKey(key)
     if key = "right" then

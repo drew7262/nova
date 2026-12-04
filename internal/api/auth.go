@@ -87,6 +87,7 @@ func adminOnly(method, path string) bool {
 		strings.HasPrefix(path, "/api/v1/auth/tokens"),
 		strings.HasPrefix(path, "/api/v1/mirror/config"),
 		strings.HasPrefix(path, "/api/v1/mirrors"),
+		strings.HasPrefix(path, "/api/v1/mirror/") && strings.HasSuffix(path, "/restart"),
 		path == "/api/v1/tv/install",
 		path == "/channel.zip",
 		path == "/api/v1/tv/uninstall",

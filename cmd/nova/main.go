@@ -265,6 +265,7 @@ func run(ctx context.Context, cfgPath string, debug, asService bool) error {
 		sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = httpSrv.Shutdown(sctx)
+		srv.Close()
 	}()
 
 	log.Info("web UI", "url", serverURL, "mcp", serverURL+"/mcp", "api_token", "see nova.json")

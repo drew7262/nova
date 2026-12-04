@@ -19,6 +19,7 @@ import (
 
 	"nova/internal/config"
 	"nova/internal/ecp"
+	"nova/internal/mirror"
 	"nova/internal/rokuinstall"
 	"nova/internal/scripts"
 	"nova/internal/store"
@@ -71,6 +72,13 @@ type Server struct {
 	loginLimiter *limiter
 	authLimiter  *limiter
 	pendingTOTP  sync.Map // user id -> secret awaiting confirmation
+
+	// Plane mode: mirrored pages and the TV's current mode.
+	mirrors  *mirror.Manager
+	modeMu   sync.Mutex
+	tvMode   string // dashboard | plane
+	tvMirror string
+	tvModeAt time.Time
 }
 
 func New(o Options) *Server {
@@ -89,7 +97,16 @@ func New(o Options) *Server {
 		DefaultTimeout: time.Duration(o.Config.Scripts.DefaultTimeoutS) * time.Second,
 		MaxTimeout:     time.Duration(o.Config.Scripts.MaxTimeoutS) * time.Second,
 	})
+	s.tvMode, s.tvModeAt = "dashboard", time.Now()
+	s.mirrors = mirror.New(o.Config.Plane.Mirrors, s.mirrorOptions())
 	return s
+}
+
+// Close stops background browsers.
+func (s *Server) Close() {
+	if s.mirrors != nil {
+		s.mirrors.Stop()
+	}
 }
 
 // Engine exposes the script engine (for the scheduler goroutine).
@@ -363,6 +380,13 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("POST /api/v1/tv/install", s.handleTVInstall)
 	api.HandleFunc("POST /api/v1/tv/uninstall", s.handleTVUninstall)
 	api.HandleFunc("GET /api/v1/tv/screenshot", s.handleTVScreenshot)
+	api.HandleFunc("GET /api/v1/tv/mode", s.handleGetTVMode)
+	api.HandleFunc("POST /api/v1/tv/mode", s.handleSetTVMode)
+	api.HandleFunc("GET /api/v1/mirror/frame.jpg", s.handleMirrorFrame)
+	api.HandleFunc("GET /api/v1/mirror/status", s.handleMirrorStatus)
+	api.HandleFunc("GET /api/v1/mirror/config", s.handleMirrorConfig)
+	api.HandleFunc("PUT /api/v1/mirror/config", s.handlePutMirrorConfig)
+	api.HandleFunc("POST /api/v1/mirror/{name}/restart", s.handleMirrorRestart)
 
 	// youtube
 	api.HandleFunc("GET /api/v1/youtube/status", s.handleYTStatus)

@@ -233,7 +233,7 @@ var appIDRe = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`)
 func ValidAppID(id string) bool { return appIDRe.MatchString(id) }
 
 // allowedLaunchParams are the only deep-link parameters forwarded to the TV.
-var allowedLaunchParams = map[string]bool{"contentid": true, "mediatype": true, "nova": true, "id": true, "source": true}
+var allowedLaunchParams = map[string]bool{"contentid": true, "mediatype": true, "nova": true, "id": true, "source": true, "mirror": true}
 
 // CleanLaunchParams keeps only known deep-link keys with short printable values.
 func CleanLaunchParams(params url.Values) url.Values {

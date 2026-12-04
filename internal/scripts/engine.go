@@ -27,6 +27,7 @@ type Host interface {
 	TVKey(ctx context.Context, key string) error
 	TVPower(ctx context.Context, state string) (string, error)
 	TVStatus(ctx context.Context) (map[string]any, error)
+	TVMode(ctx context.Context, mode, mirror string) error
 	SidecardSet(ctx context.Context, sc store.Sidecard) error
 	SidecardAppend(ctx context.Context, title, body, accent string) error
 	DataChanged(kind string)
@@ -381,6 +382,12 @@ func (sb *sandbox) installTV() {
 		st, err := sb.e.host.TVStatus(sb.ctx)
 		sb.throw(err)
 		return sb.toJS(st)
+	})
+	// tv.mode("plane" | "dashboard", "planes"): plane mode on/off.
+	tv.Set("mode", func(c goja.FunctionCall) goja.Value {
+		sb.budget()
+		sb.throw(sb.e.host.TVMode(sb.ctx, strArg(c, 0), strArg(c, 1)))
+		return vm.ToValue(true)
 	})
 	vm.Set("tv", tv)
 }

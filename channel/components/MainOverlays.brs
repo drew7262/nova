@@ -38,6 +38,7 @@ sub onEvents(ev as Object)
         else if e.type = "notification_read" then
             loadUnread()
             if m.overlay = "notifs" then loadNotifs()
+            if m.overlay = "plane" then loadPlaneNotifs()
         else if e.type = "notification_dismiss" then
             if e.data <> invalid and e.data.id <> invalid then
                 if e.data.id = 0 then
@@ -51,6 +52,18 @@ sub onEvents(ev as Object)
             loadUnread()
         else if e.type = "sidecard" then
             if e.data <> invalid then onSidecard(e.data)
+        else if e.type = "mode" then
+            if e.data <> invalid then
+                if e.data.mode = "plane" then
+                    name = ""
+                    if e.data.mirror <> invalid then name = e.data.mirror
+                    enterPlane(name, false)
+                else
+                    exitPlane(false)
+                end if
+            end if
+        else if e.type = "plane" then
+            if e.data <> invalid then applyPlaneConfig(e.data)
         else if e.type = "data" then
             if e.data = invalid or e.data.kind <> "scripts" then dataDirty = true
         end if
@@ -73,6 +86,9 @@ sub showNotification(n as Object)
     if n.sound = true then playChime()
     if n.fullscreen = true then
         showAlert(n)
+    else if m.overlay = "plane" then
+        ' In plane mode normal notifications land in the sidecar, not as toasts.
+        loadPlaneNotifs()
     else
         addToast(n)
     end if
@@ -198,6 +214,7 @@ sub hideAlert(markRead as Boolean)
     if markRead and id > 0 then apiCall("POST", "/api/v1/notifications/" + id.ToStr() + "/read", "", "nread")
     if m.prevOverlay <> invalid and m.prevOverlay <> "" then
         m.overlay = m.prevOverlay
+        if m.overlay = "plane" then m.planeScreen.setFocus(true)
         if m.overlay = "notifs" then m.notifGrid.setFocus(true)
         if m.overlay = "yt" then m.ytGrid.setFocus(true)
     else
@@ -304,6 +321,7 @@ sub onSidecard(json as Object)
     if entries = invalid then entries = []
     m.sidecard = card
     m.sideEntries = entries
+    if m.overlay = "plane" then paintPlaneSide()
     empty = true
     if card <> invalid then
         if card.headline <> invalid and card.headline <> "" then empty = false
@@ -578,7 +596,9 @@ sub closeOverlay()
 end sub
 
 function overlayKey(key as String) as Boolean
-    if m.overlay = "alert" then
+    if m.overlay = "plane" then
+        return planeKey(key)
+    else if m.overlay = "alert" then
         if key = "back" or key = "OK" then hideAlert(true)
         return true
     else if m.overlay = "notifs" then

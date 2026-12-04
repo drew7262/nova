@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Plane mode: long-polls /api/v1/mirror/frame.jpg and writes each new frame
+     to tmp:/, posting {path, seq} on "frame". Stop with control = "STOP". -->
+<component name="MirrorTask" extends="Task">
+  <interface>
+    <field id="serverUrl" type="string" />
+    <field id="token" type="string" />
+    <field id="name" type="string" />
+    <field id="frame" type="assocarray" />
+    <field id="status" type="string" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/MirrorTask.brs" />
+</component>

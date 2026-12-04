@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -387,6 +388,36 @@ func (s *Server) mcpTools() []mcpTool {
 				res := s.engine.Run(ctx, sc.Source, 0, sc.Name)
 				st.RecordScriptRun(ctx, sc.ID, summarize(res.OK, res.Error, res.Log))
 				return res, nil
+			}},
+		{Name: "tv_mode", Description: "Switch the TV between the dashboard and plane mode (a full-screen live mirror of a web page such as kasuslive.com, with the agent sidecar overlaid). Omit mode to read the current one.", InputSchema: obj(map[string]any{"mode": prop("string", "plane | dashboard"), "mirror": prop("string", "Mirror name (default: the configured default)")}),
+			run: func(ctx context.Context, _ Principal, a map[string]any) (any, error) {
+				mode, _ := a["mode"].(string)
+				if mode == "" {
+					return s.currentMode(), nil
+				}
+				mirrorName, _ := a["mirror"].(string)
+				m, mn, err := s.setTVMode(ctx, mode, mirrorName, false)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"ok": true, "mode": m, "mirror": mn}, nil
+			}},
+		{Name: "mirror_status", Description: "Plane-mode mirrors: browser state, frame age, errors, sidecar settings.", InputSchema: obj(map[string]any{}),
+			run: func(ctx context.Context, _ Principal, a map[string]any) (any, error) {
+				return map[string]any{"mirrors": s.mirrors.Status(), "plane": s.planeInfo()}, nil
+			}},
+		{Name: "mirror_restart", Description: "Restart a mirror's headless browser (admin).", InputSchema: obj(map[string]any{"name": prop("string", "Mirror name")}),
+			run: func(ctx context.Context, p Principal, a map[string]any) (any, error) {
+				if p.Role != store.RoleAdmin {
+					return nil, errors.New("admin only")
+				}
+				name, _ := a["name"].(string)
+				mi := s.mirrors.Get(name)
+				if mi == nil {
+					return nil, errors.New("no such mirror")
+				}
+				mi.Restart()
+				return map[string]any{"ok": true, "mirror": mi.Site().Name}, nil
 			}},
 	}
 }

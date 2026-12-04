@@ -8,6 +8,7 @@
   <script type="text/brightscript" uri="pkg:/source/NovaConfig.brs" />
   <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />
   <script type="text/brightscript" uri="pkg:/components/MainOverlays.brs" />
+  <script type="text/brightscript" uri="pkg:/components/MainPlane.brs" />
   <children>
     <Rectangle id="bg" width="1920" height="1080" color="#0B1A33" />
     <Rectangle id="bgTop" width="1920" height="540" color="#0F2447" />
@@ -71,6 +72,22 @@
       <MarkupGrid id="ytGrid" translation="[90, 170]" itemComponentName="VideoItem" itemSize="[420, 330]" itemSpacing="[20, 20]" numColumns="4" numRows="2" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
       <Label id="ytMsg" translation="[90, 480]" width="1740" horizAlign="center" color="#8FA6CC" text="" visible="false" font="font:MediumSystemFont" />
       <Label id="ytHint" translation="[90, 1010]" width="1740" color="#5F76A3" text="OK open in YouTube   ·   play/pause next source   ·   * search   ·   back close" font="font:SmallestSystemFont" />
+    </Group>
+
+    <!-- Plane mode: mirrored page, double-buffered, with the agent sidecar -->
+    <Group id="planeScreen" visible="false">
+      <Rectangle width="1920" height="1080" color="#000000" />
+      <Poster id="planeA" width="1920" height="1080" loadDisplayMode="scaleToFit" />
+      <Poster id="planeB" width="1920" height="1080" loadDisplayMode="scaleToFit" opacity="0" />
+      <Label id="planeMsg" translation="[0, 500]" width="1920" horizAlign="center" color="#8FA6CC" text="Loading..." font="font:MediumSystemFont" />
+      <Group id="planeSide" translation="[1460, 740]" visible="false">
+        <Poster id="psBg" uri="pkg:/images/rounded.9.png" width="420" height="300" opacity="0.6" blendColor="#0B1A33" />
+        <Label id="psTitle" translation="[18, 12]" width="200" color="#4C8DFF" text="AGENT" font="font:SmallestSystemFont" />
+        <Label id="psTime" translation="[302, 12]" width="100" horizAlign="right" color="#8FA6CC" text="" font="font:SmallestSystemFont" />
+        <Label id="psHead" translation="[18, 36]" width="384" wrap="true" maxLines="1" color="#E6EEFF" text="" font="font:MediumBoldSystemFont" />
+        <Group id="psList" translation="[18, 76]" />
+      </Group>
+      <Label id="planeHint" translation="[40, 1036]" width="1400" color="#8FA6CC" text="back: dashboard   ·   OK: sidecar on/off   ·   left/right: other mirror   ·   replay: reload" font="font:SmallestSystemFont" visible="false" />
     </Group>
 
     <!-- Corner toasts (notifications) -->
