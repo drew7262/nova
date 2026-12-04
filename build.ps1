@@ -1,6 +1,6 @@
 # Builds dist\nova.exe (windows/amd64, static, no console window flag kept so logs show).
 # Usage:  .\build.ps1 [-Version 1.0.0]
-param([string]$Version = "0.2.0")
+param([string]$Version = "0.3.0")
 $ErrorActionPreference = "Stop"
 $env:CGO_ENABLED = "0"
 $env:GOOS = "windows"

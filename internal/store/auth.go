@@ -59,11 +59,38 @@ type Token struct {
 }
 
 type User struct {
-	ID          int64      `json:"id"`
-	Username    string     `json:"username"`
-	Role        string     `json:"role"`
-	CreatedAt   time.Time  `json:"created_at"`
-	LastLoginAt *time.Time `json:"last_login_at,omitempty"`
+	ID                 int64      `json:"id"`
+	Username           string     `json:"username"`
+	Role               string     `json:"role"`
+	CreatedAt          time.Time  `json:"created_at"`
+	LastLoginAt        *time.Time `json:"last_login_at,omitempty"`
+	MustChangePassword bool       `json:"must_change_password"`
+	TOTPEnabled        bool       `json:"totp_enabled"`
+}
+
+// MinPasswordLen applies to new passwords (the UI is internet-facing).
+const MinPasswordLen = 8
+
+// ErrNeedTOTP is returned by Login when the account has 2FA and the code is
+// missing or wrong.
+var ErrNeedTOTP = errors.New("two-factor code required")
+
+// migrateAuth adds columns that older databases lack.
+func (s *Store) migrateAuth() {
+	for _, stmt := range []string{
+		`ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE users ADD COLUMN totp_secret TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE sessions ADD COLUMN last_seen TEXT NOT NULL DEFAULT ''`,
+	} {
+		_, _ = s.db.Exec(stmt) // "duplicate column" on databases that already have it
+	}
+}
+
+// CountUsers says whether anyone can sign in yet.
+func (s *Store) CountUsers(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&n)
+	return n, err
 }
 
 func hashToken(t string) string {
@@ -162,8 +189,8 @@ func (s *Store) LookupToken(ctx context.Context, plain string) (*Token, error) {
 
 func (s *Store) CreateUser(ctx context.Context, username, password, role string) (*User, error) {
 	username = strings.TrimSpace(username)
-	if username == "" || len(password) < 4 {
-		return nil, fmt.Errorf("username and a password of at least 4 characters are required")
+	if username == "" || len(password) < MinPasswordLen {
+		return nil, fmt.Errorf("username and a password of at least %d characters are required", MinPasswordLen)
 	}
 	if !ValidRole(role) {
 		return nil, fmt.Errorf("role must be admin or agent")
@@ -183,11 +210,14 @@ func (s *Store) CreateUser(ctx context.Context, username, password, role string)
 	return s.GetUser(ctx, id)
 }
 
+const userCols = `id, username, role, created_at, last_login_at, must_change, totp_secret`
+
 func scanUser(sc interface{ Scan(...any) error }) (*User, error) {
 	var u User
-	var c string
+	var c, secret string
 	var ll sql.NullString
-	if err := sc.Scan(&u.ID, &u.Username, &u.Role, &c, &ll); err != nil {
+	var mc int
+	if err := sc.Scan(&u.ID, &u.Username, &u.Role, &c, &ll, &mc, &secret); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -195,15 +225,17 @@ func scanUser(sc interface{ Scan(...any) error }) (*User, error) {
 	}
 	u.CreatedAt = mustTime(c)
 	u.LastLoginAt = parseTime(ll)
+	u.MustChangePassword = mc != 0
+	u.TOTPEnabled = secret != ""
 	return &u, nil
 }
 
 func (s *Store) GetUser(ctx context.Context, id int64) (*User, error) {
-	return scanUser(s.db.QueryRowContext(ctx, `SELECT id,username,role,created_at,last_login_at FROM users WHERE id=?`, id))
+	return scanUser(s.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE id=?`, id))
 }
 
 func (s *Store) Users(ctx context.Context) ([]User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,username,role,created_at,last_login_at FROM users ORDER BY id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+userCols+` FROM users ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -230,53 +262,133 @@ func (s *Store) DeleteUser(ctx context.Context, id int64) error {
 	return nil
 }
 
-func (s *Store) SetPassword(ctx context.Context, id int64, password string) error {
-	if len(password) < 4 {
-		return fmt.Errorf("password must be at least 4 characters")
+// SetPassword changes a password; mustChange forces a new one at next login.
+// All of the user's sessions are ended.
+func (s *Store) SetPassword(ctx context.Context, id int64, password string, mustChange bool) error {
+	if len(password) < MinPasswordLen {
+		return fmt.Errorf("password must be at least %d characters", MinPasswordLen)
 	}
 	h, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE users SET pass_hash=? WHERE id=?`, string(h), id)
+	mc := 0
+	if mustChange {
+		mc = 1
+	}
+	if _, err = s.db.ExecContext(ctx, `UPDATE users SET pass_hash=?, must_change=? WHERE id=?`, string(h), mc, id); err != nil {
+		return err
+	}
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=?`, id)
+	return nil
+}
+
+// CheckPassword verifies a user's current password (for password changes).
+func (s *Store) CheckPassword(ctx context.Context, id int64, password string) bool {
+	var hash string
+	if err := s.db.QueryRowContext(ctx, `SELECT pass_hash FROM users WHERE id=?`, id).Scan(&hash); err != nil {
+		return false
+	}
+	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
+}
+
+// SetRole changes a user's role.
+func (s *Store) SetRole(ctx context.Context, id int64, role string) error {
+	if !ValidRole(role) {
+		return fmt.Errorf("role must be admin or agent")
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET role=? WHERE id=?`, role, id)
 	return err
 }
 
-// Login checks credentials and opens a session valid for ttl.
-func (s *Store) Login(ctx context.Context, username, password string, ttl time.Duration) (*User, string, error) {
+// SetTOTP stores (or with "" clears) the TOTP secret of a user.
+func (s *Store) SetTOTP(ctx context.Context, id int64, secret string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET totp_secret=? WHERE id=?`, secret, id)
+	return err
+}
+
+// TOTPSecret returns the user's TOTP secret ("" when 2FA is off).
+func (s *Store) TOTPSecret(ctx context.Context, id int64) (string, error) {
+	var secret string
+	err := s.db.QueryRowContext(ctx, `SELECT totp_secret FROM users WHERE id=?`, id).Scan(&secret)
+	return secret, err
+}
+
+// Session lifetimes: a session ends after SessionIdle without use, or after
+// SessionMax regardless.
+const (
+	SessionIdle = 7 * 24 * time.Hour
+	SessionMax  = 30 * 24 * time.Hour
+)
+
+// Authenticate checks username/password and, when the account has 2FA,
+// a TOTP code (verified by the caller through verifyTOTP). It opens no
+// session; see OpenSession.
+func (s *Store) Authenticate(ctx context.Context, username, password string) (*User, error) {
 	var id int64
 	var hash string
 	err := s.db.QueryRowContext(ctx, `SELECT id, pass_hash FROM users WHERE username=?`, strings.TrimSpace(username)).Scan(&id, &hash)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil) {
-		return nil, "", fmt.Errorf("invalid username or password")
+	if errors.Is(err, sql.ErrNoRows) {
+		// Burn the same time as a real compare so usernames cannot be probed.
+		_ = bcrypt.CompareHashAndPassword([]byte("$2a$10$7EqJtq98hPqEX7fNZaFWoOhi5XIW2xcG8hbQpNfkzGX6c1yfqAdO2"), []byte(password))
+		return nil, fmt.Errorf("invalid username or password")
 	}
+	if err != nil {
+		return nil, err
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
+		return nil, fmt.Errorf("invalid username or password")
+	}
+	return s.GetUser(ctx, id)
+}
+
+// OpenSession creates a session for an authenticated user and returns its id
+// (256 random bits, hex).
+func (s *Store) OpenSession(ctx context.Context, userID int64) (string, error) {
+	sid := randomHex(32)
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO sessions(id,user_id,created_at,expires_at,last_seen) VALUES(?,?,?,?,?)`,
+		sid, userID, now(), time.Now().Add(SessionMax).UTC().Format(time.RFC3339Nano), now()); err != nil {
+		return "", err
+	}
+	_, _ = s.db.ExecContext(ctx, `UPDATE users SET last_login_at=? WHERE id=?`, now(), userID)
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < ?`, now())
+	return sid, nil
+}
+
+// Login is Authenticate + OpenSession for accounts without 2FA.
+func (s *Store) Login(ctx context.Context, username, password string) (*User, string, error) {
+	u, err := s.Authenticate(ctx, username, password)
 	if err != nil {
 		return nil, "", err
 	}
-	sid := randomHex(32)
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO sessions(id,user_id,created_at,expires_at) VALUES(?,?,?,?)`,
-		sid, id, now(), time.Now().Add(ttl).UTC().Format(time.RFC3339Nano)); err != nil {
-		return nil, "", err
+	if u.TOTPEnabled {
+		return u, "", ErrNeedTOTP
 	}
-	_, _ = s.db.ExecContext(ctx, `UPDATE users SET last_login_at=? WHERE id=?`, now(), id)
-	_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < ?`, now())
-	u, err := s.GetUser(ctx, id)
+	sid, err := s.OpenSession(ctx, u.ID)
 	return u, sid, err
 }
 
 func (s *Store) SessionUser(ctx context.Context, sid string) (*User, error) {
 	var uid int64
-	var exp string
-	err := s.db.QueryRowContext(ctx, `SELECT user_id, expires_at FROM sessions WHERE id=?`, sid).Scan(&uid, &exp)
+	var exp, seen string
+	err := s.db.QueryRowContext(ctx, `SELECT user_id, expires_at, last_seen FROM sessions WHERE id=?`, sid).Scan(&uid, &exp, &seen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	if mustTime(exp).Before(time.Now()) {
+	nowT := time.Now()
+	idleSince := nowT
+	if seen != "" {
+		idleSince = mustTime(seen)
+	}
+	if mustTime(exp).Before(nowT) || nowT.Sub(idleSince) > SessionIdle {
 		_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE id=?`, sid)
 		return nil, ErrNotFound
+	}
+	if nowT.Sub(idleSince) > time.Minute {
+		_, _ = s.db.ExecContext(ctx, `UPDATE sessions SET last_seen=? WHERE id=?`, now(), sid)
 	}
 	return s.GetUser(ctx, uid)
 }
@@ -284,4 +396,22 @@ func (s *Store) SessionUser(ctx context.Context, sid string) (*User, error) {
 func (s *Store) Logout(ctx context.Context, sid string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE id=?`, sid)
 	return err
+}
+
+// LogoutAll ends every session of a user.
+func (s *Store) LogoutAll(ctx context.Context, userID int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=?`, userID)
+	return err
+}
+
+// CreateBootstrapAdmin creates the first admin with a password that must be
+// changed at the first login.
+func (s *Store) CreateBootstrapAdmin(ctx context.Context, username, password string) (*User, error) {
+	u, err := s.CreateUser(ctx, username, password, RoleAdmin)
+	if err != nil {
+		return nil, err
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE users SET must_change=1 WHERE id=?`, u.ID)
+	u.MustChangePassword = true
+	return u, err
 }

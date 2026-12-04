@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -226,10 +227,38 @@ func (c *Client) Keyup(ctx context.Context, key string) error {
 
 // Launch starts an app by id ("12", "dev", "tvinput.hdmi1"). params are
 // appended as a query string.
+var appIDRe = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`)
+
+// ValidAppID accepts Roku channel ids ("12", "dev", "tvinput.hdmi1").
+func ValidAppID(id string) bool { return appIDRe.MatchString(id) }
+
+// allowedLaunchParams are the only deep-link parameters forwarded to the TV.
+var allowedLaunchParams = map[string]bool{"contentid": true, "mediatype": true, "nova": true, "id": true, "source": true}
+
+// CleanLaunchParams keeps only known deep-link keys with short printable values.
+func CleanLaunchParams(params url.Values) url.Values {
+	out := url.Values{}
+	for k, vs := range params {
+		if !allowedLaunchParams[strings.ToLower(k)] {
+			continue
+		}
+		for _, v := range vs {
+			if len(v) == 0 || len(v) > 256 || strings.ContainsAny(v, "\r\n\x00") {
+				continue
+			}
+			out.Add(k, v)
+		}
+	}
+	return out
+}
+
 func (c *Client) Launch(ctx context.Context, appID string, params url.Values) error {
+	if !ValidAppID(appID) {
+		return &Error{Status: 400, Body: "invalid app id"}
+	}
 	p := "/launch/" + url.PathEscape(appID)
-	if len(params) > 0 {
-		p += "?" + params.Encode()
+	if clean := CleanLaunchParams(params); len(clean) > 0 {
+		p += "?" + clean.Encode()
 	}
 	return c.post(ctx, p)
 }

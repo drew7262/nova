@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -90,7 +91,17 @@ func New(cfg Config, log *slog.Logger) *Updater {
 	if cfg.AssetName == "" {
 		cfg.AssetName = "nova.exe"
 	}
-	u := &Updater{cfg: cfg, log: log, http: &http.Client{Timeout: 5 * time.Minute}}
+	u := &Updater{cfg: cfg, log: log, http: &http.Client{Timeout: 5 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return errors.New("too many redirects")
+		}
+		if !githubHost(req.URL.String()) {
+			return fmt.Errorf("redirect to non-GitHub host %s refused", req.URL.Host)
+		}
+		// GitHub's asset CDN rejects the API Authorization header.
+		req.Header.Del("Authorization")
+		return nil
+	}}}
 	u.st = Status{Current: cfg.Current, Auto: cfg.Auto, QuietHours: cfg.QuietHours, Repo: cfg.Repo}
 	return u
 }
@@ -213,7 +224,22 @@ type release struct {
 	} `json:"assets"`
 }
 
+// githubHost says whether a URL is an HTTPS GitHub endpoint. The updater
+// never fetches from anywhere else, redirects included.
+func githubHost(raw string) bool {
+	u, err := neturl.Parse(raw)
+	if err != nil || u.Scheme != "https" {
+		return false
+	}
+	h := strings.ToLower(u.Hostname())
+	return h == "api.github.com" || h == "github.com" || h == "objects.githubusercontent.com" ||
+		strings.HasSuffix(h, ".githubusercontent.com")
+}
+
 func (u *Updater) ghGet(ctx context.Context, url, accept string) (*http.Response, error) {
+	if !githubHost(url) {
+		return nil, fmt.Errorf("refusing to fetch %q: not an https GitHub URL", url)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -458,6 +484,8 @@ func swapBack(dir string) error {
 	return os.Rename(filepath.Join(dir, oldName), exe)
 }
 
+const maxAssetBytes = 200 << 20
+
 func (u *Updater) download(ctx context.Context, url, dest string) error {
 	resp, err := u.ghGet(ctx, url, "application/octet-stream")
 	if err != nil {
@@ -468,7 +496,11 @@ func (u *Updater) download(ctx context.Context, url, dest string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(f, resp.Body); err != nil {
+	n, err := io.Copy(f, io.LimitReader(resp.Body, maxAssetBytes+1))
+	if err == nil && n > maxAssetBytes {
+		err = fmt.Errorf("asset larger than %d MB; refusing", maxAssetBytes>>20)
+	}
+	if err != nil {
 		f.Close()
 		os.Remove(dest)
 		return err

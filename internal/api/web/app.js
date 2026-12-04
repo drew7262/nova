@@ -83,6 +83,8 @@ function ago(iso) {
   if (s < 86400) return Math.floor(s / 3600) + ' h ago';
   return Math.floor(s / 86400) + ' d ago';
 }
+// CSP forbids inline onerror handlers, so broken icons are hidden here.
+function hideBrokenImages() { $$('img').forEach(img => { img.onerror = () => img.remove(); if (img.complete && img.naturalWidth === 0 && img.src) img.remove(); }); }
 function fmtWhen(iso) { return iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; }
 
 // ---------- todos ----------
@@ -342,10 +344,11 @@ renderers.remote = async function renderRemote() {
   const d = await api('GET', '/api/v1/tv/tiles');
   if (state.tab !== 'remote') return;
   state.tiles = d.tiles;
-  const mk = t => `<button data-action="${esc(t.action)}" title="${esc(t.id)}">${t.icon ? `<img src="${t.icon}${tokq()}" onerror="this.remove()">` : ''}${esc(t.label)}</button>`;
+  const mk = t => `<button data-action="${esc(t.action)}" title="${esc(t.id)}">${t.icon ? `<img src="${t.icon}${tokq()}" alt="">` : ''}${esc(t.label)}</button>`;
   $('#inputs').innerHTML = d.tiles.filter(t => t.kind === 'input').map(mk).join('');
   $('#apps').innerHTML = d.tiles.filter(t => t.kind === 'app').map(mk).join('') || '<span class="muted small">No pinned apps (Setup tab)</span>';
   $$('[data-action]').forEach(b => b.onclick = () => api('POST', b.dataset.action).then(() => toast(b.textContent.trim())));
+  hideBrokenImages();
   if (d.apps_error) toast(d.apps_error, true);
 };
 
@@ -353,6 +356,7 @@ renderers.remote = async function renderRemote() {
 renderers.setup = async function renderSetup() {
   $('#baseurl').textContent = location.origin + '/api/v1';
   $('#mcpurl').textContent = location.origin + '/mcp';
+  $('#ziplink').href = '/channel.zip' + tokq();
   $('#logout').onclick = async () => { localStorage.removeItem('nova_token'); try { await api('POST', '/api/v1/auth/logout'); } catch {} toLogin(); };
   $('#tokchange').onclick = () => { const t = prompt('API token', state.token); if (t) { state.token = t.trim(); localStorage.setItem('nova_token', state.token); toast('Token saved'); } };
   $('#tokreveal').onclick = () => $('#tokshow').textContent = state.token || '(signed in with a user account)';
@@ -363,7 +367,10 @@ renderers.setup = async function renderSetup() {
     : 'TV unreachable: ' + esc(status.tv.error);
   if (status.tv.reachable && !status.tv.developer_enabled) $('#tvinfo').innerHTML += '<br><span style="color:var(--danger)">Developer mode is OFF. Remote: Home×3, Up×2, Right, Left, Right, Left, Right.</span>';
   if (status.tv.reachable && status.tv.ecp_mode === 'limited') $('#tvinfo').innerHTML += '<br><span style="color:var(--danger)">ECP Limited: set Control by mobile apps → Network access → Default.</span>';
-  if (state.me?.role !== 'admin') return;
+  if (state.me?.role !== 'admin') {
+    $('#pwform2').onsubmit = async e => { e.preventDefault(); const f = e.target; await api('POST', '/api/v1/auth/password', { current: f.current.value, new: f.new.value }); f.reset(); toast('Password changed'); };
+    return;
+  }
 
   $('#install').onclick = async () => {
     $('#install').disabled = true; $('#installmsg').textContent = 'Uploading to the TV…';
@@ -392,7 +399,8 @@ renderers.setup = async function renderSetup() {
   try {
     const apps = (await api('GET', '/api/v1/tv/apps', undefined, { quiet: true })).apps.filter(a => a.type === 'appl');
     const pinnedIds = new Set(cfg.pinned_apps.filter(p => !p.content_id).map(p => p.id));
-    $('#pinlist').innerHTML = apps.map(a => `<label><input type="checkbox" value="${a.id}" data-label="${esc(a.name)}" ${pinnedIds.has(a.id) ? 'checked' : ''}><img src="/api/v1/tv/apps/${a.id}/icon${tokq()}" onerror="this.remove()">${esc(a.name)}</label>`).join('');
+    $('#pinlist').innerHTML = apps.map(a => `<label><input type="checkbox" value="${a.id}" data-label="${esc(a.name)}" ${pinnedIds.has(a.id) ? 'checked' : ''}><img src="/api/v1/tv/apps/${a.id}/icon${tokq()}" alt="">${esc(a.name)}</label>`).join('');
+    hideBrokenImages();
   } catch { $('#pinlist').innerHTML = '<span class="muted small">App list unavailable (ECP Limited mode). Pinned: ' + cfg.pinned_apps.map(p => esc(p.label)).join(', ') + '</span>'; }
 
   // YouTube
@@ -431,6 +439,20 @@ renderers.setup = async function renderSetup() {
     $('#tokens').innerHTML = `<table class="list">${t.tokens.map(x => `<tr data-id="${x.id}"><td><b>${esc(x.name)}</b> <span class="muted mono">${esc(x.prefix)}…</span> <span class="muted">${x.role}${x.last_used_at ? ' · used ' + ago(x.last_used_at) : ' · never used'}</span></td><td><button class="link danger del">revoke</button></td></tr>`).join('')}${t.master_token_set ? '<tr><td><b>master</b> <span class="muted">admin · from nova.json</span></td><td></td></tr>' : ''}</table>`;
     $$('#tokens tr[data-id]').forEach(tr => $('.del', tr).onclick = async () => { if (confirm('Revoke this token?')) { await api('DELETE', `/api/v1/auth/tokens/${tr.dataset.id}`); paintAccess(); } });
   };
+  $('#pwform').onsubmit = async e => {
+    e.preventDefault(); const f = e.target;
+    if (f.new.value !== f.again.value) return toast('New passwords differ', true);
+    await api('POST', '/api/v1/auth/password', { current: f.current.value, new: f.new.value }); f.reset(); toast('Password changed');
+  };
+  const paintTotp = () => { $('#totpstate').textContent = state.me.totp_enabled ? '2FA is on for ' + state.me.name : '2FA is off for ' + state.me.name; $('#totpon').hidden = !!state.me.totp_enabled; $('#totpoff').hidden = !state.me.totp_enabled; };
+  if (state.me.via === 'session') { paintTotp(); } else { $('#totpstate').textContent = '2FA and password change apply to username sign-in (you are using a token).'; $('#totpon').hidden = $('#totpoff').hidden = $('#pwform').hidden = true; }
+  $('#totpon').onclick = async () => {
+    const r = await api('POST', '/api/v1/auth/totp/setup');
+    const box = $('#totpbox'); box.hidden = false;
+    box.innerHTML = `Add this to your authenticator app, then enter a code:<br><code>${esc(r.secret)}</code><br><a href="${esc(r.otpauth_url)}">${esc(r.otpauth_url)}</a><br><input id="totpcode" inputmode="numeric" placeholder="123456" style="width:8em"> <button id="totpconfirm" class="primary">Enable</button>`;
+    $('#totpconfirm').onclick = async () => { await api('POST', '/api/v1/auth/totp/confirm', { code: $('#totpcode').value }); state.me.totp_enabled = true; box.hidden = true; paintTotp(); toast('2FA enabled'); };
+  };
+  $('#totpoff').onclick = async () => { const p = prompt('Your password'); if (!p) return; const c = prompt('Current 2FA code'); if (!c) return; await api('POST', '/api/v1/auth/totp/disable', { password: p, code: c }); state.me.totp_enabled = false; paintTotp(); toast('2FA disabled'); };
   $('#userform').onsubmit = async e => { e.preventDefault(); const f = e.target; await api('POST', '/api/v1/auth/users', { username: f.username.value, password: f.password.value, role: f.role.value }); f.reset(); toast('User added'); paintAccess(); };
   $('#tokform').onsubmit = async e => {
     e.preventDefault(); const f = e.target;
@@ -499,11 +521,37 @@ function connectEvents() {
   open();
 }
 
+// First login with a temporary password: nothing else works until it is changed.
+function forcePasswordChange() {
+  return new Promise(resolve => {
+    const dlg = document.createElement('dialog');
+    dlg.innerHTML = `<form method="dialog"><h3 style="margin:0;color:var(--text);text-transform:none;letter-spacing:0">Choose a new password</h3>
+      <p class="small muted">Your password is temporary. Pick a new one (8+ characters) to continue.</p>
+      <input name="current" type="password" placeholder="Temporary password" autocomplete="current-password" required>
+      <input name="new" type="password" placeholder="New password" autocomplete="new-password" minlength="8" required>
+      <input name="again" type="password" placeholder="New password again" autocomplete="new-password" required>
+      <div class="err small" style="color:var(--danger);min-height:1.2em"></div>
+      <div class="row"><button value="save" class="primary">Save</button></div></form>`;
+    document.body.appendChild(dlg);
+    const f = dlg.querySelector('form');
+    f.onsubmit = async e => {
+      e.preventDefault();
+      if (f.new.value !== f.again.value) { f.querySelector('.err').textContent = 'Passwords differ'; return; }
+      try { await api('POST', '/api/v1/auth/password', { current: f.current.value, new: f.new.value }); }
+      catch (err) { f.querySelector('.err').textContent = err.message; return; }
+      dlg.close(); dlg.remove(); state.me.must_change_password = false; toast('Password changed'); resolve();
+    };
+    dlg.oncancel = e => e.preventDefault();
+    dlg.showModal();
+  });
+}
+
 // ---------- boot ----------
 (async () => {
   try { state.me = await api('GET', '/api/v1/auth/me', undefined, { quiet: true }); } catch { return; }
   $('#who').textContent = `${state.me.name} · ${state.me.role}`;
   document.body.classList.toggle('agent', state.me.role !== 'admin');
+  if (state.me.must_change_password) { await forcePasswordChange(); }
   setTab(state.tab);
   pollStatus(); setInterval(pollStatus, 5000);
   refreshUnread();

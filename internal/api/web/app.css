@@ -101,3 +101,4 @@ table.list{width:100%;border-collapse:collapse;font-size:13px}
 table.list td{padding:6px 4px;border-bottom:1px solid rgba(255,255,255,.06);vertical-align:middle}
 table.list td:last-child{text-align:right;white-space:nowrap}
 body.agent .admin{display:none}
+.agentonly{display:none}body.agent .agentonly{display:block}

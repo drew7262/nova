@@ -20,6 +20,7 @@
     <form id="f">
       <input name="username" placeholder="Username" autocomplete="username" required autofocus>
       <input name="password" type="password" placeholder="Password" autocomplete="current-password" required>
+      <input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="Two-factor code" hidden>
       <button class="primary" type="submit">Sign in</button>
       <div class="err" id="err"></div>
     </form>
@@ -31,21 +32,6 @@
   </div>
   <p class="small muted">Sessions last 30 days. Agents: see <a href="/api/openapi.json">the API spec</a>.</p>
 </div>
-<script>
-const next = new URLSearchParams(location.search).get('next') || '/';
-document.getElementById('f').onsubmit = async e => {
-  e.preventDefault();
-  const f = e.target, err = document.getElementById('err');
-  err.textContent = '';
-  const r = await fetch('/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: f.username.value, password: f.password.value }) });
-  if (r.ok) { localStorage.removeItem('nova_token'); location.href = next; }
-  else err.textContent = (await r.json().catch(() => ({}))).error || 'Sign in failed';
-};
-document.getElementById('t').onsubmit = e => {
-  e.preventDefault();
-  const t = e.target.token.value.trim();
-  if (t) { localStorage.setItem('nova_token', t); location.href = next; }
-};
-</script>
+<script src="login.js"></script>
 </body>
 </html>

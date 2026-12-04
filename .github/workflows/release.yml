@@ -16,7 +16,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Test
-        run: go vet ./... && go test ./...
+        run: go vet ./... && go test ./... && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: Build nova.exe
         env:
           CGO_ENABLED: "0"

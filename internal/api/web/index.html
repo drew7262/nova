@@ -176,7 +176,7 @@ open.length"></textarea>
       <p class="small muted">Sideloads the embedded Nova channel to the TV (developer mode must be on). Dev password: <span id="pwstate"></span></p>
       <div class="row">
         <button id="install" class="primary">Install / update on TV</button>
-        <a class="button" href="/channel.zip">Download zip</a>
+        <a class="button" id="ziplink" href="/channel.zip">Download zip</a>
         <button id="screenshot">Screenshot</button>
         <button id="uninstall" class="danger">Remove</button>
       </div>
@@ -214,6 +214,10 @@ open.length"></textarea>
     <h2>Access</h2>
     <div class="card">
       <p class="small muted">Roles: <b>admin</b> can do everything; <b>agent</b> can read/write todos, notes, notifications, the sidecard and control the TV, but not change config, users, tokens, the channel or updates.</p>
+      <h3>Your account</h3>
+      <form id="pwform" class="row"><input name="current" type="password" placeholder="current password" autocomplete="current-password" required style="flex:1"><input name="new" type="password" placeholder="new password (8+)" autocomplete="new-password" minlength="8" required style="flex:1"><input name="again" type="password" placeholder="again" autocomplete="new-password" required style="flex:1"><button class="primary">Change password</button></form>
+      <div class="row"><span id="totpstate" class="muted"></span><button id="totpon">Enable 2FA</button><button id="totpoff" class="danger" hidden>Disable 2FA</button></div>
+      <div id="totpbox" class="small" hidden></div>
       <h3>Users (web sign-in)</h3>
       <div id="users" class="small"></div>
       <form id="userform" class="row"><input name="username" placeholder="username" required style="flex:1"><input name="password" type="password" placeholder="password (4+)" required style="flex:1"><select name="role"><option value="agent">agent</option><option value="admin">admin</option></select><button class="primary">Add user</button></form>
@@ -235,6 +239,12 @@ open.length"></textarea>
       </div>
       <div class="row"><input id="updrepo" placeholder="GitHub repo (owner/name)" style="flex:1"><input id="updtoken" type="password" placeholder="read-only token (private repo)" style="flex:1"><button id="updrepo_save">Save repo</button></div>
       <div id="svcstate" class="small muted mono"></div>
+    </div>
+    </div>
+    <div class="agentonly">
+    <h2>Your account</h2>
+    <div class="card">
+      <form id="pwform2" class="row"><input name="current" type="password" placeholder="current password" required style="flex:1"><input name="new" type="password" placeholder="new password (8+)" minlength="8" required style="flex:1"><button class="primary">Change password</button></form>
     </div>
     </div>
     <h2>API</h2>

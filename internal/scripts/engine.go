@@ -110,9 +110,12 @@ func (e *Engine) Run(ctx context.Context, source string, timeout time.Duration, 
 	res.HostCalls = sb.calls
 	if err != nil {
 		var ie *goja.InterruptedError
+		var so *goja.StackOverflowError
 		if errors.As(err, &ie) {
 			res.TimedOut = true
 			res.Error = fmt.Sprintf("script interrupted after %s (timeout)", timeout)
+		} else if errors.As(err, &so) {
+			res.Error = "maximum call stack size exceeded"
 		} else {
 			res.Error = err.Error()
 		}

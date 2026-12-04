@@ -3,11 +3,14 @@ package api
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"time"
 
 	"nova/internal/config"
 	"nova/internal/svc"
 )
+
+var repoRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.upd.Status()
@@ -61,6 +64,10 @@ func (s *Server) handlePatchUpdate(w http.ResponseWriter, r *http.Request) {
 		s.cfg.Update.QuietHours = *in.QuietHours
 	}
 	if in.Repo != nil {
+		if !repoRe.MatchString(*in.Repo) {
+			fail(w, 400, "repo must look like owner/name")
+			return
+		}
 		s.cfg.Update.Repo = *in.Repo
 	}
 	if in.Token != nil {

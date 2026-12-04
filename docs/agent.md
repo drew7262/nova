@@ -12,8 +12,10 @@ volume, power). Everything is plain JSON over HTTP on the LAN.
 - Web UI login for you: `http://<nova-host>:8787/login.html` (username/password the owner created for you).
 
 What the agent role **cannot** do: change `nova.json` config, manage users
-or tokens, push the channel to the TV, run updates, or change watchdog
-settings. Those return `403`.
+or tokens, push the channel to the TV, run updates, change watchdog or mirror
+settings, or create schedules. Those return `403`. Repeated bad tokens from
+one address lock it out for 15 minutes (`429` + `Retry-After`), so keep the
+token right. Details: `docs/security.md`.
 
 Set once:
 

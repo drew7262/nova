@@ -182,9 +182,37 @@ func run(ctx context.Context, cfgPath string, debug, asService bool) error {
 	ec := ecp.New(cfg.TV.IP, cfg.TV.ECPPort)
 	wd := watchdog.New(ec, log, cfg.Watchdog.Enabled, cfg.Watchdog.PollMs, cfg.Watchdog.DelayMs, cfg.Watchdog.RequirePowerOn)
 
+	// First run: an admin account with a one-time password, printed once.
+	if n, err := st.CountUsers(ctx); err == nil && n == 0 {
+		pw := config.RandomToken()
+		if _, err := st.CreateBootstrapAdmin(ctx, "admin", pw); err == nil {
+			fmt.Printf("\n  First run: web sign-in created.\n  username: admin\n  password: %s   (you must change it at first login)\n  API token (admin): %s   (nova.json: api_token)\n\n", pw, cfg.APIToken)
+			log.Warn("bootstrap admin user created; password printed to the console once")
+		}
+	}
+
 	serverURL := advertiseURL(cfg.Listen, cfg.TV.IP)
+	// The Roku channel gets its own agent-role token, never the admin one.
+	channelToken := func() string {
+		if cfg.ChannelToken != "" {
+			if _, err := st.LookupToken(ctx, cfg.ChannelToken); err == nil {
+				return cfg.ChannelToken
+			}
+		}
+		_, plain, err := st.CreateToken(ctx, "roku-channel", store.RoleAgent)
+		if err != nil {
+			log.Error("mint channel token", "err", err)
+			return ""
+		}
+		cfg.ChannelToken = plain
+		if err := config.Save(cfgPath, cfg); err != nil {
+			log.Error("save config", "err", err)
+		}
+		log.Info("minted a new agent token for the Roku channel")
+		return plain
+	}
 	chanBuilder := func() ([]byte, error) {
-		return channel.Build(channel.Options{ServerURL: serverURL, Token: cfg.APIToken, Theme: cfg.Theme, Version: version})
+		return channel.Build(channel.Options{ServerURL: serverURL, Token: channelToken(), Theme: cfg.Theme, Version: version})
 	}
 
 	var httpSrv *http.Server
@@ -222,7 +250,12 @@ func run(ctx context.Context, cfgPath string, debug, asService bool) error {
 		_, _ = srv.Notify(ictx, store.NotificationInput{Kind: "notification", Title: "Nova updated", Body: "Now running version " + version, Level: "info", Source: "nova"})
 	}
 
-	httpSrv = &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	httpSrv = &http.Server{
+		Addr: cfg.Listen, Handler: srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
+		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10,
+		// No WriteTimeout: SSE and long-poll responses stay open on purpose.
+	}
 
 	go wd.Run(ctx)
 	go srv.Engine().RunScheduler(ctx)
@@ -234,7 +267,7 @@ func run(ctx context.Context, cfgPath string, debug, asService bool) error {
 		_ = httpSrv.Shutdown(sctx)
 	}()
 
-	log.Info("web UI", "url", serverURL, "token", cfg.APIToken, "mcp", serverURL+"/mcp")
+	log.Info("web UI", "url", serverURL, "mcp", serverURL+"/mcp", "api_token", "see nova.json")
 	probeTV := func() {
 		cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()

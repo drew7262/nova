@@ -70,15 +70,36 @@ type Scripts struct {
 	MaxTimeoutS     int `json:"max_timeout_s"`
 }
 
+// Security knobs. Defaults are the safe ones; see docs/security.md.
+type Security struct {
+	// AllowLANUnauthenticated grants the agent role to requests from private
+	// LAN addresses that carry no token. Off by default: the Roku channel
+	// gets its own token instead.
+	AllowLANUnauthenticated bool `json:"allow_lan_unauthenticated"`
+	// TrustProxyHeaders makes Nova believe CF-Connecting-IP / X-Forwarded-Proto
+	// from connections that arrive from loopback (a cloudflared tunnel on the
+	// same machine). Never trusted from other addresses.
+	TrustProxyHeaders bool `json:"trust_proxy_headers"`
+	// LoginMaxFailures failed logins per IP within LoginWindowMin minutes
+	// lock that IP out of /login for LoginLockoutMin minutes.
+	LoginMaxFailures int `json:"login_max_failures"`
+	LoginWindowMin   int `json:"login_window_min"`
+	LoginLockoutMin  int `json:"login_lockout_min"`
+}
+
 type Config struct {
-	Listen   string      `json:"listen"`
-	APIToken string      `json:"api_token"`
-	DBPath   string      `json:"db_path"`
-	LogDir   string      `json:"log_dir"`
-	TV       TV          `json:"tv"`
-	Watchdog Watchdog    `json:"watchdog"`
-	Theme    Theme       `json:"theme"`
-	Pinned   []PinnedApp `json:"pinned_apps"`
+	Listen   string `json:"listen"`
+	APIToken string `json:"api_token"`
+	// ChannelToken is the agent-role token baked into the Roku channel zip so
+	// the TV never holds the admin token. Minted on first install.
+	ChannelToken string      `json:"channel_token"`
+	Security     Security    `json:"security"`
+	DBPath       string      `json:"db_path"`
+	LogDir       string      `json:"log_dir"`
+	TV           TV          `json:"tv"`
+	Watchdog     Watchdog    `json:"watchdog"`
+	Theme        Theme       `json:"theme"`
+	Pinned       []PinnedApp `json:"pinned_apps"`
 	// Which apps to show as tiles. "all" lists every installed channel.
 	ShowAllApps bool     `json:"show_all_apps"`
 	Sidecard    Sidecard `json:"sidecard"`
@@ -115,8 +136,12 @@ func Default() Config {
 		YouTube:  YouTube{Region: "US", Channels: []PinnedApp{}},
 		Update:   Update{Repo: "drew7262/nova", CheckIntervalH: 6, QuietHours: "18:00-23:30"},
 		Scripts:  Scripts{DefaultTimeoutS: 10, MaxTimeoutS: 120},
+		Security: Security{TrustProxyHeaders: true, LoginMaxFailures: 8, LoginWindowMin: 15, LoginLockoutMin: 15},
 	}
 }
+
+// RandomToken returns 128 random bits as hex (API tokens, bootstrap passwords).
+func RandomToken() string { return randomToken() }
 
 func randomToken() string {
 	b := make([]byte, 16)
@@ -176,6 +201,22 @@ func Load(path string) (Config, bool, error) {
 	}
 	if cfg.Update.Repo == "" {
 		cfg.Update.Repo = "drew7262/nova"
+	}
+	if cfg.Security.LoginMaxFailures <= 0 {
+		cfg.Security.LoginMaxFailures = 8
+	}
+	if cfg.Security.LoginWindowMin <= 0 {
+		cfg.Security.LoginWindowMin = 15
+	}
+	if cfg.Security.LoginLockoutMin <= 0 {
+		cfg.Security.LoginLockoutMin = 15
+	}
+	// Never run without an admin token: an empty one used to mean "no auth".
+	if cfg.APIToken == "" {
+		cfg.APIToken = randomToken()
+		if err := Save(path, cfg); err != nil {
+			return cfg, false, err
+		}
 	}
 	return cfg, false, nil
 }

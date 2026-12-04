@@ -67,6 +67,10 @@ type Server struct {
 
 	lastChannelMu sync.Mutex
 	lastChannel   []map[string]any
+
+	loginLimiter *limiter
+	authLimiter  *limiter
+	pendingTOTP  sync.Map // user id -> secret awaiting confirmation
 }
 
 func New(o Options) *Server {
@@ -76,6 +80,11 @@ func New(o Options) *Server {
 		channel:   o.Channel, started: time.Now(), version: o.Version,
 		bus: NewBus(), upd: o.Updater, yt: o.YouTube,
 	}
+	sec := o.Config.Security
+	s.loginLimiter = newLimiter(sec.LoginMaxFailures, time.Duration(sec.LoginWindowMin)*time.Minute, time.Duration(sec.LoginLockoutMin)*time.Minute)
+	// Token guessing gets a bigger budget than password guessing (the TV
+	// channel can retry with a stale token after a reinstall).
+	s.authLimiter = newLimiter(sec.LoginMaxFailures*5, time.Duration(sec.LoginWindowMin)*time.Minute, time.Duration(sec.LoginLockoutMin)*time.Minute)
 	s.engine = scripts.New(s, o.Store, o.Log, scripts.Options{
 		DefaultTimeout: time.Duration(o.Config.Scripts.DefaultTimeoutS) * time.Second,
 		MaxTimeout:     time.Duration(o.Config.Scripts.MaxTimeoutS) * time.Second,
@@ -255,6 +264,10 @@ func (s *Server) Handler() http.Handler {
 	// auth
 	api.HandleFunc("GET /api/v1/auth/me", s.handleMe)
 	api.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
+	api.HandleFunc("POST /api/v1/auth/password", s.handleChangePassword)
+	api.HandleFunc("POST /api/v1/auth/totp/setup", s.handleTOTPSetup)
+	api.HandleFunc("POST /api/v1/auth/totp/confirm", s.handleTOTPConfirm)
+	api.HandleFunc("POST /api/v1/auth/totp/disable", s.handleTOTPDisable)
 	api.HandleFunc("GET /api/v1/auth/tokens", s.handleTokens)
 	api.HandleFunc("POST /api/v1/auth/tokens", s.handleCreateToken)
 	api.HandleFunc("DELETE /api/v1/auth/tokens/{id}", s.handleDeleteToken)
@@ -381,14 +394,19 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/v1/mcp", s.auth(http.HandlerFunc(s.handleMCP)))
 	mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
 	mux.HandleFunc("GET /api/openapi.json", s.handleOpenAPI)
-	mux.HandleFunc("GET /api/v1/ping", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"ok": true, "name": "nova", "version": s.version, "auth": s.cfg.APIToken != ""})
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte("ok\n"))
 	})
-	mux.HandleFunc("GET /channel.zip", s.handleChannelZip)
+	mux.HandleFunc("GET /api/v1/ping", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"ok": true, "name": "nova", "version": s.version})
+	})
+	// The zip embeds the channel token, so it is admin-only.
+	mux.Handle("GET /channel.zip", s.auth(http.HandlerFunc(s.handleChannelZip)))
 
 	// Static web UI.
 	sub, _ := fs.Sub(webFS, "web")
-	mux.Handle("/", http.FileServer(http.FS(sub)))
+	mux.Handle("/", noDirListing(http.FileServer(http.FS(sub))))
 
-	return s.logReq(cors(mux))
+	return secureHeaders(s.logReq(cors(mux)))
 }

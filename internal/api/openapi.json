@@ -3,7 +3,7 @@
   "info": {
     "title": "Nova API",
     "version": "0.2.0",
-    "description": "Nova drives a Roku TV dashboard. Auth: `Authorization: Bearer <token>` (master token from nova.json, or a minted token), or the `nova_session` cookie from POST /api/v1/auth/login. Roles: **admin** (everything) and **agent** (todos, notes, notifications, sidecard, TV control, scripts; not config, users/tokens, channel install, updates). Agent-only endpoints are tagged `agent` in the description. MCP (Streamable HTTP, JSON-RPC 2.0) is at `POST /mcp` with the same bearer token. See docs/agent.md for curl examples."
+    "description": "Nova drives a Roku TV dashboard. Auth: `Authorization: Bearer <token>` (master token from nova.json, or a minted token), or the `nova_session` cookie from POST /api/v1/auth/login. Roles: **admin** (everything) and **agent** (todos, notes, notifications, sidecard, TV control, scripts; not config, users/tokens, channel install, updates). Agent-only endpoints are tagged `agent` in the description. MCP (Streamable HTTP, JSON-RPC 2.0) is at `POST /mcp` with the same bearer token. See docs/agent.md for curl examples. Security model: docs/security.md (CSRF: cookie sessions must send Sec-Fetch-Site/Origin on non-GET; lockout after repeated failures)."
   },
   "servers": [
     {
@@ -2067,6 +2067,10 @@
                   },
                   "password": {
                     "type": "string"
+                  },
+                  "code": {
+                    "type": "string",
+                    "description": "TOTP code when the account has 2FA (a 401 with totp_required:true asks for it)"
                   }
                 }
               }
@@ -2098,6 +2102,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "too many failed logins from this address; see Retry-After"
           }
         }
       }
@@ -3669,6 +3676,138 @@
         "responses": {
           "200": {
             "description": "JSON-RPC response"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/password": {
+      "post": {
+        "summary": "Change your own password (session users). Ends other sessions and re-issues this one.",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "current",
+                  "new"
+                ],
+                "properties": {
+                  "current": {
+                    "type": "string"
+                  },
+                  "new": {
+                    "type": "string",
+                    "minLength": 8
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok"
+          },
+          "401": {
+            "description": "current password wrong"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/totp/setup": {
+      "post": {
+        "summary": "Start 2FA enrolment: returns a TOTP secret and otpauth URL (inactive until confirmed)",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/totp/confirm": {
+      "post": {
+        "summary": "Activate 2FA with a valid code from the authenticator",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/totp/disable": {
+      "post": {
+        "summary": "Turn 2FA off (password + current code)",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "password",
+                  "code"
+                ],
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "summary": "Liveness probe (no auth)",
+        "tags": [
+          "system"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "ok"
           }
         }
       }

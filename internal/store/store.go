@@ -106,6 +106,7 @@ func Open(path string) (*Store, error) {
 		}
 	}
 	s := &Store{db: db}
+	s.migrateAuth()
 	// Seed a default list so the TV has something to show.
 	var n int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM lists`).Scan(&n); err == nil && n == 0 {
