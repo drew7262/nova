@@ -44,7 +44,7 @@ sub init()
     if m.cfg.server_url = "" then
         m.status.text = "No server configured. Press * to set the server URL."
     else
-        m.status.text = shortUrl(m.cfg.server_url) + "   �   connecting"
+        m.status.text = shortUrl(m.cfg.server_url) + "   ·   connecting"
     end if
     loadTiles()
     refreshData()
@@ -109,12 +109,12 @@ sub onApi(ev as Object)
         msg = "HTTP " + r.code.ToStr()
         if r.error <> "" then msg = r.error
         if r.code = 401 then msg = "bad API token (press * to fix)"
-        m.status.text = shortUrl(m.cfg.server_url) + "   �   " + msg
+        m.status.text = shortUrl(m.cfg.server_url) + "   ·   " + msg
         print "[nova] api "; tag; " failed: "; msg
         if tag = "action" or tag = "toggle" or tag = "delete" then showToast("Failed: " + msg)
         return
     end if
-    m.status.text = "Server " + m.cfg.server_url + "   ·   synced " + m.clock.text + " " + m.ampm.text
+    m.status.text = shortUrl(m.cfg.server_url) + "   ·   synced " + m.clock.text + " " + m.ampm.text
     if tag = "tiles" then
         onTiles(r.json)
     else if tag = "lists" then
