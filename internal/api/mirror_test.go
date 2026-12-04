@@ -76,38 +76,38 @@ func do(h http.Handler, method, path, auth, body string, hdr map[string]string) 
 func TestMirrorFrameETag(t *testing.T) {
 	at := time.Date(2026, 12, 3, 20, 0, 0, 0, time.UTC)
 	fm := &fakeMirror{frames: map[string]mirror.Frame{
-		"kasuslive": {Data: []byte("JPEGDATA"), ETag: `"abc"`, At: at, Seq: 7},
-		"empty":     {},
+		"kauslive": {Data: []byte("JPEGDATA"), ETag: `"abc"`, At: at, Seq: 7},
+		"empty":    {},
 	}}
 	_, h, auth := newTestServer(t, fm)
 
-	if rec := do(h, "GET", "/api/v1/mirror/kasuslive/frame.jpg", "", "", nil); rec.Code != 401 {
+	if rec := do(h, "GET", "/api/v1/mirror/kauslive/frame.jpg", "", "", nil); rec.Code != 401 {
 		t.Fatalf("no auth: %d", rec.Code)
 	}
-	rec := do(h, "GET", "/api/v1/mirror/kasuslive/frame.jpg", auth, "", nil)
+	rec := do(h, "GET", "/api/v1/mirror/kauslive/frame.jpg", auth, "", nil)
 	if rec.Code != 200 || rec.Body.String() != "JPEGDATA" {
 		t.Fatalf("frame: %d %q", rec.Code, rec.Body.String())
 	}
 	if rec.Header().Get("ETag") != `"abc"` || rec.Header().Get("Content-Type") != "image/jpeg" || rec.Header().Get("Last-Modified") != at.Format(http.TimeFormat) || rec.Header().Get("X-Frame-Seq") != "7" {
 		t.Fatalf("headers: %v", rec.Header())
 	}
-	rec = do(h, "GET", "/api/v1/mirror/kasuslive/frame.jpg", auth, "", map[string]string{"If-None-Match": `"abc"`})
+	rec = do(h, "GET", "/api/v1/mirror/kauslive/frame.jpg", auth, "", map[string]string{"If-None-Match": `"abc"`})
 	if rec.Code != 304 || rec.Body.Len() != 0 || rec.Header().Get("ETag") != `"abc"` {
 		t.Fatalf("304 expected: %d %d", rec.Code, rec.Body.Len())
 	}
-	rec = do(h, "GET", "/api/v1/mirror/kasuslive/frame.jpg", auth, "", map[string]string{"If-None-Match": `W/"zzz", "abc"`})
+	rec = do(h, "GET", "/api/v1/mirror/kauslive/frame.jpg", auth, "", map[string]string{"If-None-Match": `W/"zzz", "abc"`})
 	if rec.Code != 304 {
 		t.Fatalf("304 for list expected: %d", rec.Code)
 	}
-	rec = do(h, "GET", "/api/v1/mirror/kasuslive/frame.jpg", auth, "", map[string]string{"If-None-Match": `"old"`})
+	rec = do(h, "GET", "/api/v1/mirror/kauslive/frame.jpg", auth, "", map[string]string{"If-None-Match": `"old"`})
 	if rec.Code != 200 {
 		t.Fatalf("stale etag must get 200: %d", rec.Code)
 	}
-	rec = do(h, "GET", "/api/v1/mirror/kasuslive/frame.jpg", auth, "", map[string]string{"If-Modified-Since": at.Format(http.TimeFormat)})
+	rec = do(h, "GET", "/api/v1/mirror/kauslive/frame.jpg", auth, "", map[string]string{"If-Modified-Since": at.Format(http.TimeFormat)})
 	if rec.Code != 304 {
 		t.Fatalf("If-Modified-Since: %d", rec.Code)
 	}
-	rec = do(h, "HEAD", "/api/v1/mirror/KasusLive/frame.jpg", auth, "", nil)
+	rec = do(h, "HEAD", "/api/v1/mirror/KausLive/frame.jpg", auth, "", nil)
 	if rec.Code != 200 || rec.Body.Len() != 0 || rec.Header().Get("Content-Length") != "8" {
 		t.Fatalf("HEAD: %d %d %q", rec.Code, rec.Body.Len(), rec.Header().Get("Content-Length"))
 	}
@@ -129,7 +129,7 @@ func TestMirrorFrameETag(t *testing.T) {
 }
 
 func TestModeEndpoint(t *testing.T) {
-	fm := &fakeMirror{frames: map[string]mirror.Frame{"kasuslive": {Data: []byte("x"), ETag: `"1"`}}}
+	fm := &fakeMirror{frames: map[string]mirror.Frame{"kauslive": {Data: []byte("x"), ETag: `"1"`}}}
 	s, h, auth := newTestServer(t, fm)
 
 	rec := do(h, "GET", "/api/v1/tv/mode", auth, "", nil)
@@ -138,7 +138,7 @@ func TestModeEndpoint(t *testing.T) {
 		t.Fatalf("default mode: %d %s", rec.Code, rec.Body.String())
 	}
 	mi, _ := m["mirror"].(map[string]any)
-	if mi["name"] != "kasuslive" || mi["frame"] != "/api/v1/mirror/kasuslive/frame.jpg" || mi["ready"] != true {
+	if mi["name"] != "kauslive" || mi["frame"] != "/api/v1/mirror/kauslive/frame.jpg" || mi["ready"] != true {
 		t.Fatalf("mirror info: %v", m["mirror"])
 	}
 	sc, _ := m["sidecar"].(map[string]any)
@@ -203,7 +203,7 @@ func TestPlaneConfigAdminOnly(t *testing.T) {
 		t.Fatalf("agent mode switch: %d %s", rec.Code, rec.Body.String())
 	}
 
-	rec := do(h, "PATCH", "/api/v1/config/plane", auth, `{"plane_mode_idle_minutes":12,"sidecar":{"x":100,"y":100,"w":500,"h":300,"alpha":0.5},"mirrors":[{"name":"Flights","url":"https://kasuslive.com","enabled":true}]}`, nil)
+	rec := do(h, "PATCH", "/api/v1/config/plane", auth, `{"plane_mode_idle_minutes":12,"sidecar":{"x":100,"y":100,"w":500,"h":300,"alpha":0.5},"mirrors":[{"name":"Flights","url":"https://kauslive.com","enabled":true}]}`, nil)
 	if rec.Code != 200 {
 		t.Fatalf("patch: %d %s", rec.Code, rec.Body.String())
 	}

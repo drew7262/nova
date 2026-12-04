@@ -8,8 +8,8 @@ import (
 )
 
 func TestNormalize(t *testing.T) {
-	m := Normalize(config.Mirror{Name: " KasusLive ", URL: " https://kasuslive.com "})
-	if m.Name != "kasuslive" || m.URL != "https://kasuslive.com" || m.IntervalSec != 1.5 || m.Quality != 75 {
+	m := Normalize(config.Mirror{Name: " KasusLive ", URL: " https://kauslive.com "})
+	if m.Name != "kauslive" || m.URL != "https://kauslive.com" || m.IntervalSec != 1.5 || m.Quality != 75 {
 		t.Fatalf("defaults: %+v", m)
 	}
 	if Normalize(config.Mirror{IntervalSec: 0.1}).IntervalSec != 0.5 {

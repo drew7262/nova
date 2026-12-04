@@ -269,7 +269,7 @@ type Sidecar struct {
 
 // DefaultMirrors is the plane-mode mirror set of a fresh install.
 func DefaultMirrors() []Mirror {
-	return []Mirror{{Name: "kasuslive", URL: "https://kasuslive.com", IntervalSec: 1.5, Quality: 75, Enabled: true}}
+	return []Mirror{{Name: "kauslive", URL: "https://kauslive.com", IntervalSec: 1.5, Quality: 75, Enabled: true}}
 }
 
 // DefaultSidecar sits bottom-right, above the map attribution.

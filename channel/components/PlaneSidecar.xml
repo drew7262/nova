@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Compact translucent agent card drawn over the mirror in plane mode:
+     sidecard headline + the latest notifications. -->
+<component name="PlaneSidecar" extends="Group">
+  <interface>
+    <!-- { x, y, w, h, alpha } in 1080p coordinates -->
+    <field id="geometry" type="assocarray" onChange="onGeometry" />
+    <!-- agent sidecard { headline, accent, timestamp, updated_at } -->
+    <field id="card" type="assocarray" onChange="paint" />
+    <!-- newest first: [{ id, title, body, level, color, created_at }] -->
+    <field id="notifs" type="array" onChange="paint" />
+    <!-- id of a notification that just arrived (drawn in the accent colour) -->
+    <field id="highlightId" type="integer" value="0" onChange="paint" />
+    <!-- bump to refresh the "n min ago" labels -->
+    <field id="tick" type="integer" value="0" onChange="paint" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/NovaConfig.brs" />
+  <script type="text/brightscript" uri="pkg:/components/PlaneSidecar.brs" />
+  <children>
+    <Poster id="bg" uri="pkg:/images/rounded.9.png" blendColor="#0F2447" opacity="0.6" width="420" height="260" />
+    <Rectangle id="chip" translation="[18, 18]" width="6" height="22" color="#4C8DFF" />
+    <Label id="kicker" translation="[34, 16]" width="200" color="#4C8DFF" text="AGENT" font="font:SmallestSystemFont" />
+    <Label id="stamp" translation="[200, 18]" width="200" horizAlign="right" color="#8FA6CC" text="" font="font:SmallestSystemFont" />
+    <Label id="headline" translation="[18, 46]" width="384" wrap="true" maxLines="2" color="#E6EEFF" text="" font="font:MediumBoldSystemFont" />
+    <Rectangle id="rule" translation="[18, 110]" width="384" height="1" color="#4C8DFF" opacity="0.35" />
+    <Group id="rows" />
+    <Label id="empty" translation="[18, 120]" width="384" color="#8FA6CC" text="No notifications yet." font="font:SmallestSystemFont" visible="false" />
+  </children>
+</component>

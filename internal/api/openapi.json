@@ -775,6 +775,102 @@
             "type": "boolean"
           }
         }
+      },
+      "Sidecar": {
+        "type": "object",
+        "description": "Geometry of the agent card drawn over the mirror in plane mode (1920x1080 coordinates).",
+        "properties": {
+          "x": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          },
+          "w": {
+            "type": "integer"
+          },
+          "h": {
+            "type": "integer"
+          },
+          "alpha": {
+            "type": "number"
+          }
+        }
+      },
+      "Mirror": {
+        "type": "object",
+        "description": "A web page rendered server-side in headless Edge/Chromium and streamed to the TV as JPEG frames. Admin config only (no per-request URLs).",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "interval_sec": {
+            "type": "number",
+            "default": 1.5
+          },
+          "quality": {
+            "type": "integer",
+            "default": 75
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MirrorStatus": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "interval_sec": {
+            "type": "number"
+          },
+          "quality": {
+            "type": "integer"
+          },
+          "frames": {
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "etag": {
+            "type": "string"
+          },
+          "last_frame_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "restarts": {
+            "type": "integer"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "browser": {
+            "type": "string"
+          }
+        }
       }
     },
     "responses": {
@@ -3808,6 +3904,400 @@
         "responses": {
           "200": {
             "description": "ok"
+          }
+        }
+      }
+    },
+    "/api/v1/tv/mode": {
+      "get": {
+        "summary": "Current TV mode (dashboard or plane) and what plane mode shows",
+        "tags": [
+          "tv"
+        ],
+        "description": "agent: allowed. The Roku channel reads this at start and follows `mode` events afterwards.",
+        "responses": {
+          "200": {
+            "description": "Mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "dashboard",
+                        "plane"
+                      ]
+                    },
+                    "idle_minutes": {
+                      "type": "integer",
+                      "description": "Dashboard idle time before the TV enters plane mode by itself; 0 = never."
+                    },
+                    "sidecar": {
+                      "$ref": "#/components/schemas/Sidecar"
+                    },
+                    "mirror": {
+                      "type": "object",
+                      "nullable": true,
+                      "description": "The mirror plane mode shows (first enabled one), or null.",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "interval_sec": {
+                          "type": "number"
+                        },
+                        "frame": {
+                          "type": "string",
+                          "description": "Path of the frame endpoint"
+                        },
+                        "ready": {
+                          "type": "boolean"
+                        },
+                        "running": {
+                          "type": "boolean"
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "server_time": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Switch the TV between the dashboard and plane mode",
+        "tags": [
+          "tv"
+        ],
+        "description": "agent: allowed. Persists the mode and publishes a `mode` event; the TV switches within a second. `toggle` flips it. 412 when no mirror is enabled.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "dashboard",
+                      "plane",
+                      "toggle"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Mode after the switch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "dashboard",
+                        "plane"
+                      ]
+                    },
+                    "idle_minutes": {
+                      "type": "integer",
+                      "description": "Dashboard idle time before the TV enters plane mode by itself; 0 = never."
+                    },
+                    "sidecar": {
+                      "$ref": "#/components/schemas/Sidecar"
+                    },
+                    "mirror": {
+                      "type": "object",
+                      "nullable": true,
+                      "description": "The mirror plane mode shows (first enabled one), or null.",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "interval_sec": {
+                          "type": "number"
+                        },
+                        "frame": {
+                          "type": "string",
+                          "description": "Path of the frame endpoint"
+                        },
+                        "ready": {
+                          "type": "boolean"
+                        },
+                        "running": {
+                          "type": "boolean"
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "server_time": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "bad mode"
+          },
+          "412": {
+            "description": "no enabled mirror"
+          }
+        }
+      }
+    },
+    "/api/v1/mirror/status": {
+      "get": {
+        "summary": "State of every configured page mirror",
+        "tags": [
+          "mirror"
+        ],
+        "responses": {
+          "200": {
+            "description": "Mirrors",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "mirrors": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MirrorStatus"
+                      }
+                    },
+                    "browser": {
+                      "type": "string"
+                    },
+                    "server_time": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mirror/{name}/frame.jpg": {
+      "parameters": [
+        {
+          "name": "name",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "summary": "Latest JPEG frame of a mirror (1920x1080)",
+        "tags": [
+          "mirror"
+        ],
+        "description": "Sends `ETag` and `Last-Modified`; answers 304 to a matching `If-None-Match` (or `If-Modified-Since`). Poll it at the mirror's interval. `Cache-Control: no-cache`.",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JPEG",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Last-Modified": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Frame-Seq": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "unchanged"
+          },
+          "404": {
+            "description": "no such mirror"
+          },
+          "503": {
+            "description": "no frame yet (Retry-After: 2)"
+          }
+        }
+      },
+      "head": {
+        "summary": "Headers of the latest frame",
+        "tags": [
+          "mirror"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "304": {
+            "description": "unchanged"
+          }
+        }
+      }
+    },
+    "/api/v1/config/plane": {
+      "get": {
+        "summary": "Plane-mode configuration (admin only)",
+        "tags": [
+          "config"
+        ],
+        "responses": {
+          "200": {
+            "description": "Plane config",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "mirrors": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Mirror"
+                      }
+                    },
+                    "browser_path": {
+                      "type": "string"
+                    },
+                    "browser": {
+                      "type": "string",
+                      "readOnly": true
+                    },
+                    "plane_mode_idle_minutes": {
+                      "type": "integer"
+                    },
+                    "sidecar": {
+                      "$ref": "#/components/schemas/Sidecar"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Change plane-mode configuration (admin only)",
+        "tags": [
+          "config"
+        ],
+        "description": "Any subset of `mirrors` (replaces the list; names unique, http(s) URLs only), `browser_path`, `plane_mode_idle_minutes`, `sidecar` (must fit 1920x1080, at least 200x120, alpha in (0,1]). Saved to nova.json; running mirrors are restarted as needed and a `mode` event tells the TV.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "mirrors": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/Mirror"
+                    }
+                  },
+                  "browser_path": {
+                    "type": "string"
+                  },
+                  "browser": {
+                    "type": "string",
+                    "readOnly": true
+                  },
+                  "plane_mode_idle_minutes": {
+                    "type": "integer"
+                  },
+                  "sidecar": {
+                    "$ref": "#/components/schemas/Sidecar"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Plane config",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "mirrors": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Mirror"
+                      }
+                    },
+                    "browser_path": {
+                      "type": "string"
+                    },
+                    "browser": {
+                      "type": "string",
+                      "readOnly": true
+                    },
+                    "plane_mode_idle_minutes": {
+                      "type": "integer"
+                    },
+                    "sidecar": {
+                      "$ref": "#/components/schemas/Sidecar"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation error"
+          },
+          "403": {
+            "description": "agent role"
           }
         }
       }

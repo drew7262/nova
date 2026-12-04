@@ -335,6 +335,8 @@ async function paintSchedules() {
 renderers.remote = async function renderRemote() {
   $$('[data-key]').forEach(b => b.onclick = () => api('POST', '/api/v1/tv/key/' + b.dataset.key).then(() => b.dataset.key.startsWith('Power') && toast(b.textContent)));
   $('[data-act=dashboard]').onclick = () => api('POST', '/api/v1/tv/dashboard').then(() => toast('Dashboard'));
+  $$('#modes [data-mode]').forEach(b => b.onclick = () => api('POST', '/api/v1/tv/mode', { mode: b.dataset.mode }).then(m => { paintMode(m); toast(m.mode === 'plane' ? 'Plane mode' : 'Dashboard'); }));
+  api('GET', '/api/v1/tv/mode').then(paintMode).catch(() => {});
   $('#typeform').onsubmit = async e => { e.preventDefault(); const t = $('#typetext').value; if (t) { await api('POST', '/api/v1/tv/text', { text: t }); $('#typetext').value = ''; } };
   $('#ytform').onsubmit = async e => {
     e.preventDefault(); const v = $('#yturl').value.trim(); if (!v) return;
@@ -351,6 +353,13 @@ renderers.remote = async function renderRemote() {
   hideBrokenImages();
   if (d.apps_error) toast(d.apps_error, true);
 };
+
+function paintMode(m) {
+  if (!$('#modes') || !m) return;
+  $$('#modes [data-mode]').forEach(b => b.classList.toggle('sel', b.dataset.mode === m.mode));
+  const mi = m.mirror;
+  $('#modestate').textContent = mi ? `${mi.name}${mi.ready ? ' · live' : mi.running ? ' · starting' : ' · stopped'}${mi.error ? ' · ' + mi.error : ''}` : 'no mirror configured (Setup > Plane)';
+}
 
 // ---------- setup ----------
 renderers.setup = async function renderSetup() {
@@ -426,6 +435,43 @@ renderers.setup = async function renderSetup() {
     }, (a.interval || 5) * 1000);
   };
   $('#ytsignout').onclick = async () => { await api('DELETE', '/api/v1/youtube/auth'); toast('Signed out'); ytStateText(); };
+
+  // Plane mode
+  let plTimer;
+  const paintPlane = async () => {
+    const pc = await api('GET', '/api/v1/config/plane');
+    const m = pc.mirrors[0] || { name: 'kauslive', url: '', interval_sec: 1.5, quality: 75, enabled: false };
+    $('#plurl').value = m.url; $('#plenabled').checked = !!m.enabled; $('#plinterval').value = m.interval_sec; $('#plquality').value = m.quality;
+    $('#plidle').value = pc.plane_mode_idle_minutes; $('#plbrowser').value = pc.browser_path || '';
+    const sc = pc.sidecar; $('#scx').value = sc.x; $('#scy').value = sc.y; $('#scw').value = sc.w; $('#sch').value = sc.h; $('#scalpha').value = sc.alpha;
+    $('#plstate').textContent = 'browser: ' + (pc.browser || 'NOT FOUND (install Microsoft Edge or set a path)');
+    const refresh = async () => {
+      if (state.tab !== 'setup' || !document.body.contains($('#plpreview'))) { clearInterval(plTimer); return; }
+      try {
+        const st = await api('GET', '/api/v1/mirror/status', undefined, { quiet: true });
+        const s = st.mirrors.find(x => x.name === m.name) || st.mirrors[0];
+        if (s) $('#plstate').textContent = `${s.name}: ${s.running ? (s.ready ? 'live' : 'starting') : s.enabled ? 'stopped' : 'disabled'} · ${s.frames} frames · ${(s.bytes / 1024).toFixed(0)} KB · restarts ${s.restarts}${s.last_error ? ' · ' + s.last_error : ''} · browser ${st.browser || 'not found'}`;
+        const img = $('#plpreview');
+        if (s && s.ready) {
+          const r = await fetch(`/api/v1/mirror/${s.name}/frame.jpg`, { headers: state.token ? { Authorization: 'Bearer ' + state.token } : {} });
+          if (r.ok) { const u = URL.createObjectURL(await r.blob()); if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src); img.src = u; img.hidden = false; }
+          const box = $('#plsidecar'), k = img.clientWidth / 1920;
+          if (k > 0) { box.hidden = false; box.style.left = (+$('#scx').value * k) + 'px'; box.style.top = (+$('#scy').value * k) + 'px'; box.style.width = (+$('#scw').value * k) + 'px'; box.style.height = (+$('#sch').value * k) + 'px'; box.style.opacity = $('#scalpha').value; }
+        } else { img.hidden = true; $('#plsidecar').hidden = true; }
+      } catch {}
+    };
+    clearInterval(plTimer); plTimer = setInterval(refresh, 2000); refresh();
+  };
+  $('#plsave').onclick = async () => {
+    const body = {
+      mirrors: [{ name: 'kauslive', url: $('#plurl').value.trim(), interval_sec: +$('#plinterval').value, quality: +$('#plquality').value, enabled: $('#plenabled').checked }],
+      plane_mode_idle_minutes: +$('#plidle').value, browser_path: $('#plbrowser').value.trim(),
+      sidecar: { x: +$('#scx').value, y: +$('#scy').value, w: +$('#scw').value, h: +$('#sch').value, alpha: +$('#scalpha').value },
+    };
+    if (!body.mirrors[0].url) body.mirrors = [];
+    await api('PATCH', '/api/v1/config/plane', body); toast('Plane settings saved'); paintPlane();
+  };
+  paintPlane();
 
   // Access
   const paintAccess = async () => {
@@ -510,6 +556,7 @@ function connectEvents() {
     on('notification_read', () => { refreshUnread(); if (state.tab === 'agent') paintNotifs().catch(() => {}); });
     on('notification_dismiss', () => { refreshUnread(); if (state.tab === 'agent') paintNotifs().catch(() => {}); });
     on('sidecard', () => { if (state.tab === 'agent') paintSidecard().catch(() => {}); });
+    on('mode', ev => { if (state.tab === 'remote') paintMode(ev.data); });
     on('data', ev => {
       const k = ev.data?.kind || '';
       if (state.tab === 'todos' && /list|item|quicktext/.test(k) && !document.querySelector('dialog[open]') && document.activeElement?.id !== 'addtitle') refreshTodos().catch(() => {});

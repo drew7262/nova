@@ -7,23 +7,28 @@ package mirror
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/chromedp/cdproto"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/remote"
 
 	"nova/internal/config"
 )
@@ -247,6 +252,7 @@ type run struct {
 
 	mu       sync.Mutex
 	cancel   context.CancelFunc
+	done     chan struct{}
 	running  bool
 	fr       Frame
 	frames   int64
@@ -274,17 +280,26 @@ func (r *run) start(ctx context.Context) {
 	r.cancel = cancel
 	r.running = true
 	r.started = time.Now()
+	r.done = make(chan struct{})
 	go r.loop(rctx)
 }
 
+// stop cancels the loop and waits (bounded) for the browser to be closed.
 func (r *run) stop() {
 	r.mu.Lock()
 	c := r.cancel
+	done := r.done
 	r.cancel = nil
 	r.running = false
 	r.mu.Unlock()
 	if c != nil {
 		c()
+	}
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(8 * time.Second):
+		}
 	}
 }
 
@@ -361,24 +376,35 @@ func (r *run) loop(ctx context.Context) {
 	}
 	r.mu.Lock()
 	r.running = false
+	done := r.done
 	r.mu.Unlock()
+	if done != nil {
+		close(done)
+	}
 }
 
 // session runs one browser until it dies, goes stale or ctx ends.
+//
+// The browser is launched by hand and chromedp attaches to the DevTools port
+// it writes into DevToolsActivePort in its profile directory. chromedp's own
+// launcher does not work with Edge on Windows: msedge.exe hands over to a
+// child process and the launcher process exits at once, so the pipe closes
+// and the real browser would be left running. For the same reason a browser
+// that is still up from an earlier nova process is reused, and shutdown
+// goes through Browser.close rather than killing a PID.
 func (r *run) session(ctx context.Context) error {
 	dataDir := filepath.Join(os.TempDir(), "nova-mirror-"+sanitize(r.spec.Name))
-	opts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.ExecPath(r.browser),
-		chromedp.UserDataDir(dataDir),
-		chromedp.WindowSize(Width, Height),
-		chromedp.Flag("hide-scrollbars", true),
-		chromedp.Flag("mute-audio", true),
-		chromedp.Flag("disable-infobars", true),
-		chromedp.Flag("no-default-browser-check", true),
-		chromedp.Flag("disable-session-crashed-bubble", true),
-		chromedp.Flag("autoplay-policy", "no-user-gesture-required"),
-	)
-	actx, cancelA := chromedp.NewExecAllocator(ctx, opts...)
+	endpoint, reused, err := r.attachOrLaunch(ctx, dataDir)
+	if err != nil {
+		return err
+	}
+	// Runs last (after the chromedp contexts are gone): ask the browser to
+	// quit. Killing the launcher PID would not do it, see above.
+	defer closeBrowser(endpoint)
+	// bctx must outlive ctx a little so Browser.close can still be sent.
+	root, cancelRoot := context.WithCancel(context.Background())
+	defer cancelRoot()
+	actx, cancelA := remote.NewAllocator(root, endpoint)
 	defer cancelA()
 	bctx, cancelB := chromedp.NewContext(actx,
 		chromedp.WithLogf(func(f string, a ...any) { r.log.Debug(fmt.Sprintf(f, a...)) }),
@@ -386,11 +412,10 @@ func (r *run) session(ctx context.Context) error {
 	)
 	defer cancelB()
 
-	// The first Run allocates the browser; it must not carry a timeout.
 	if err := chromedp.Do(bctx, viewport()); err != nil {
-		return fmt.Errorf("start %s: %w", filepath.Base(r.browser), err)
+		return fmt.Errorf("attach to %s: %w", endpoint, err)
 	}
-	r.log.Info("mirror browser started", "browser", r.browser, "url", r.spec.URL)
+	r.log.Info("mirror browser ready", "browser", filepath.Base(r.browser), "devtools", endpoint, "reused", reused, "url", r.spec.URL)
 	if err := r.navigate(bctx); err != nil {
 		return err
 	}
@@ -406,7 +431,7 @@ func (r *run) session(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-bctx.Done():
-			return errors.New("browser exited")
+			return errors.New("browser connection closed")
 		case <-reload.C:
 			r.log.Info("mirror nightly reload")
 			if err := r.navigate(bctx); err != nil {
@@ -431,6 +456,138 @@ func (r *run) session(ctx context.Context) error {
 			r.store(data)
 		}
 	}
+}
+
+// attachOrLaunch returns the DevTools endpoint of a browser using dataDir:
+// one that is still running from before, or a freshly started one.
+func (r *run) attachOrLaunch(ctx context.Context, dataDir string) (endpoint string, reused bool, err error) {
+	portFile := filepath.Join(dataDir, "DevToolsActivePort")
+	if ep := readActivePort(portFile); ep != "" && devToolsUp(ctx, ep) {
+		return ep, true, nil
+	}
+	_ = os.MkdirAll(dataDir, 0o700)
+	_ = os.Remove(portFile)
+	args := []string{
+		"--headless=new",
+		"--remote-debugging-port=0",
+		"--user-data-dir=" + dataDir,
+		"--window-size=" + strconv.Itoa(Width) + "," + strconv.Itoa(Height),
+		"--no-first-run", "--no-default-browser-check", "--disable-sync",
+		"--disable-extensions", "--disable-background-networking", "--disable-component-update",
+		"--disable-features=Translate,msEdgeStartupBoost,msEdgeSidebar,msHubApps,msEntityExtraction",
+		"--disable-infobars", "--disable-session-crashed-bubble", "--disable-popup-blocking",
+		"--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows",
+		"--disable-renderer-backgrounding", "--disable-hang-monitor", "--disable-breakpad",
+		"--hide-scrollbars", "--mute-audio", "--autoplay-policy=no-user-gesture-required",
+		"--force-device-scale-factor=1", "about:blank",
+	}
+	cmd := exec.Command(r.browser, args...)
+	var out tail
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		return "", false, fmt.Errorf("start %s: %w", filepath.Base(r.browser), err)
+	}
+	// The launcher process may exit while the browser lives on; just reap it.
+	go func() { _ = cmd.Wait() }()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		if ep := readActivePort(portFile); ep != "" && devToolsUp(ctx, ep) {
+			return ep, false, nil
+		}
+		if time.Now().After(deadline) {
+			return "", false, fmt.Errorf("%s did not open a DevTools port within 30s (output: %q)", filepath.Base(r.browser), strings.TrimSpace(out.String()))
+		}
+		select {
+		case <-ctx.Done():
+			return "", false, ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
+// readActivePort parses Chromium's DevToolsActivePort file (port, newline, path).
+func readActivePort(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	port, err := strconv.Atoi(strings.TrimSpace(lines[0]))
+	if err != nil || port <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("http://127.0.0.1:%d/", port)
+}
+
+// closeBrowser sends Browser.close over a fresh DevTools connection; the
+// whole browser process tree exits. chromedp.Cancel does not do this for a
+// browser it attached to.
+func closeBrowser(endpoint string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"json/version", nil)
+	if err != nil {
+		return
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return
+	}
+	var v struct {
+		WS string `json:"webSocketDebuggerUrl"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&v)
+	resp.Body.Close()
+	if v.WS == "" {
+		return
+	}
+	conn, err := remote.DialContext(ctx, v.WS)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	if err := conn.Write(ctx, &cdproto.Message{ID: 1, Method: "Browser.close"}); err != nil {
+		return
+	}
+	var m cdproto.Message
+	_ = conn.Read(ctx, &m)
+}
+
+func devToolsUp(ctx context.Context, endpoint string) bool {
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(cctx, http.MethodGet, endpoint+"json/version", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == 200
+}
+
+// tail keeps the last few KB of browser output for error messages.
+type tail struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.buf = append(t.buf, p...)
+	if len(t.buf) > 2048 {
+		t.buf = t.buf[len(t.buf)-2048:]
+	}
+	return len(p), nil
+}
+
+func (t *tail) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return string(t.buf)
 }
 
 func (r *run) navigate(bctx context.Context) error {

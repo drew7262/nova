@@ -42,6 +42,13 @@ func (s *Server) initMirror(given MirrorSource) {
 	s.mirror = svc
 }
 
+// Close shuts the mirror browsers down (called when the process exits).
+func (s *Server) Close() {
+	if c, ok := s.mirror.(interface{ Stop() }); ok {
+		c.Stop()
+	}
+}
+
 // GET /api/v1/mirror/{name}/frame.jpg
 func (s *Server) handleMirrorFrame(w http.ResponseWriter, r *http.Request) {
 	name := strings.ToLower(r.PathValue("name"))

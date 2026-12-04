@@ -46,6 +46,9 @@ through the PC server (`POST /api/v1/tv/...`), which is on the LAN and allowed.
    - `listen`: default `:8787`
    - `watchdog`: `enabled`, `delay_ms` (default 1500), `poll_ms` (1000)
    - `pinned_apps`: tiles for apps, `[{"id":"12","label":"Netflix"}]`
+   - `mirrors`: pages shown in plane mode, default `[{"name":"kauslive","url":"https://kauslive.com","interval_sec":1.5,"quality":75,"enabled":true}]`;
+     `browser_path` (blank = system Edge/Chrome), `plane_mode_idle_minutes` (0 = off),
+     `sidecar` `{x,y,w,h,alpha}` for the agent card over the map
 3. Allow inbound TCP 8787 in Windows Firewall (Windows prompts on first run;
    the TV must be able to reach the server, so allow Private *and* Public).
 4. Open `http://<vm-ip>:8787/` on your phone, paste the token when asked,
@@ -170,6 +173,9 @@ Everything is under `/api/v1`, JSON, `Authorization: Bearer <api_token>`
 | POST | `/tv/install`, `/tv/uninstall`, GET `/tv/screenshot` | channel lifecycle |
 | POST/GET | `/notifications`, `/tv/alert` | toasts / full-screen alerts with history |
 | GET/PUT/DELETE | `/sidecard`, POST `/sidecard/entries` | agent panel on the TV |
+| GET/POST | `/tv/mode` | dashboard / plane mode switch (agents may call it) |
+| GET | `/mirror/status`, `/mirror/{name}/frame.jpg` | plane-mode page mirror (ETag/304) |
+| GET/PATCH | `/config/plane` | mirrors, sidecar geometry, idle minutes (admin) |
 | GET | `/events?since&wait`, `/events/stream` | long-poll / SSE event feed |
 | POST | `/scripts/run`, `/scripts`, `/schedules` | sandboxed JS, saved scripts, schedules |
 | GET | `/youtube/search|popular|feed|liked` | YouTube browse data |

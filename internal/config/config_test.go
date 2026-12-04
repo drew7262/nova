@@ -15,7 +15,7 @@ func TestPlaneDefaultsWhenKeysMissing(t *testing.T) {
 	if err != nil || created {
 		t.Fatalf("load: %v %v", err, created)
 	}
-	if len(cfg.Mirrors) != 1 || cfg.Mirrors[0].Name != "kasuslive" || cfg.Mirrors[0].URL != "https://kasuslive.com" || !cfg.Mirrors[0].Enabled {
+	if len(cfg.Mirrors) != 1 || cfg.Mirrors[0].Name != "kauslive" || cfg.Mirrors[0].URL != "https://kauslive.com" || !cfg.Mirrors[0].Enabled {
 		t.Fatalf("default mirrors: %+v", cfg.Mirrors)
 	}
 	if cfg.Sidecar != DefaultSidecar() || cfg.PlaneModeIdleMinutes != 0 || cfg.BrowserPath != "" {

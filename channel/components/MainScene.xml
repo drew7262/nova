@@ -8,6 +8,7 @@
   <script type="text/brightscript" uri="pkg:/source/NovaConfig.brs" />
   <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />
   <script type="text/brightscript" uri="pkg:/components/MainOverlays.brs" />
+  <script type="text/brightscript" uri="pkg:/components/PlaneMode.brs" />
   <children>
     <Rectangle id="bg" width="1920" height="1080" color="#0B1A33" />
     <Rectangle id="bgTop" width="1920" height="540" color="#0F2447" />
@@ -50,6 +51,9 @@
 
     <Label id="status" translation="[60, 1010]" width="420" color="#5F76A3" text="" font="font:SmallestSystemFont" />
     <Label id="toast" translation="[1380, 1000]" width="480" horizAlign="right" color="#4C8DFF" text="" font="font:SmallestSystemFont" />
+
+    <!-- Plane mode: full-screen page mirror + agent sidecar (PlaneMode.brs) -->
+    <PlaneScene id="plane" visible="false" />
 
     <!-- Notifications screen -->
     <Group id="notifScreen" visible="false">

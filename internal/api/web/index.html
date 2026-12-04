@@ -134,6 +134,12 @@ open.length"></textarea>
       <button data-act="dashboard" class="accent">Dashboard</button>
       <button data-key="PowerOff" class="pow off">Power off</button>
     </div>
+    <h3>TV mode</h3>
+    <div class="modes" id="modes">
+      <button data-mode="dashboard">Dashboard</button>
+      <button data-mode="plane">Planes</button>
+      <span id="modestate" class="small muted"></span>
+    </div>
     <h3>Inputs</h3>
     <div class="grid3" id="inputs"></div>
     <h3>Apps</h3>
@@ -210,6 +216,27 @@ open.length"></textarea>
       <textarea id="ytchannels" rows="2" class="mono" spellcheck="false" placeholder="Channels on the browse screen without sign-in, one per line: UCxxxx | Label"></textarea>
       <div class="row"><button id="ytsave" class="primary">Save</button><button id="ytsignin">Sign in with Google</button><button id="ytsignout" class="danger">Sign out</button><span id="ytstate" class="small muted"></span></div>
       <div id="ytcode" class="small" hidden></div>
+    </div>
+    <h2>Plane</h2>
+    <div class="card">
+      <p class="small muted">Plane mode mirrors a web page the Roku cannot render itself: the server keeps it open in headless Edge/Chromium and streams JPEG frames to the TV. The agent sidecar is drawn over it. Agents switch modes with <code>POST /api/v1/tv/mode</code>; the page itself is admin config only.</p>
+      <div class="row"><input id="plurl" placeholder="https://kauslive.com" style="flex:1"><label><input type="checkbox" id="plenabled"> enabled</label></div>
+      <div class="row small">
+        <label>every <input id="plinterval" type="number" min="0.5" step="0.5" style="width:5em"> s</label>
+        <label>JPEG quality <input id="plquality" type="number" min="30" max="95" style="width:5em"></label>
+        <label>auto plane mode after <input id="plidle" type="number" min="0" style="width:5em"> min idle (0 = off)</label>
+      </div>
+      <div class="row small">
+        <span class="muted">Sidecar</span>
+        <label>x <input id="scx" type="number" min="0" max="1920" style="width:5.5em"></label>
+        <label>y <input id="scy" type="number" min="0" max="1080" style="width:5.5em"></label>
+        <label>w <input id="scw" type="number" min="200" max="1920" style="width:5.5em"></label>
+        <label>h <input id="sch" type="number" min="120" max="1080" style="width:5.5em"></label>
+        <label>alpha <input id="scalpha" type="number" min="0.1" max="1" step="0.05" style="width:5em"></label>
+      </div>
+      <div class="row"><input id="plbrowser" placeholder="browser path (blank = system Edge/Chrome)" style="flex:1"><button id="plsave" class="primary">Save</button></div>
+      <div id="plstate" class="small muted mono"></div>
+      <div class="preview"><img id="plpreview" class="shot" alt="" hidden><div id="plsidecar" class="sidecarbox" hidden></div></div>
     </div>
     <h2>Access</h2>
     <div class="card">
