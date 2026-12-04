@@ -1,0 +1,163 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Nova API",
+    "version": "{{VERSION}}",
+    "description": "Todo lists, notes and Roku TV control for the Nova dashboard. All /api/v1 endpoints (except /ping) require `Authorization: Bearer <api_token>` (or `?token=`), the token is in nova.json."
+  },
+  "servers": [{ "url": "/" }],
+  "components": {
+    "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer" } },
+    "schemas": {
+      "Error": { "type": "object", "properties": { "error": { "type": "string" }, "status": { "type": "integer" } } },
+      "List": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" }, "name": { "type": "string" }, "color": { "type": "string" },
+          "position": { "type": "integer" }, "open_count": { "type": "integer" }, "done_count": { "type": "integer" },
+          "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Item": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" }, "list_id": { "type": "integer" }, "title": { "type": "string" },
+          "notes": { "type": "string" }, "done": { "type": "boolean" },
+          "done_at": { "type": "string", "format": "date-time", "nullable": true },
+          "due_at": { "type": "string", "format": "date-time", "nullable": true },
+          "priority": { "type": "integer", "minimum": 0, "maximum": 3, "description": "0 none, 1 low, 2 medium, 3 high" },
+          "tags": { "type": "array", "items": { "type": "string" } }, "position": { "type": "integer" },
+          "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ItemInput": {
+        "type": "object",
+        "properties": {
+          "list_id": { "type": "integer" }, "title": { "type": "string" }, "notes": { "type": "string" },
+          "done": { "type": "boolean" }, "due_at": { "type": "string", "format": "date-time" },
+          "clear_due": { "type": "boolean" }, "priority": { "type": "integer" },
+          "tags": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "Note": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" }, "title": { "type": "string" }, "body": { "type": "string" },
+          "pinned": { "type": "boolean" }, "color": { "type": "string" },
+          "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "NoteInput": { "type": "object", "properties": { "title": { "type": "string" }, "body": { "type": "string" }, "pinned": { "type": "boolean" }, "color": { "type": "string" } } },
+      "Tile": { "type": "object", "properties": { "id": { "type": "string" }, "label": { "type": "string" }, "kind": { "type": "string", "enum": ["input", "app"] }, "action": { "type": "string" }, "icon": { "type": "string" } } },
+      "App": { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string" }, "version": { "type": "string" } } },
+      "Watchdog": {
+        "type": "object",
+        "properties": {
+          "enabled": { "type": "boolean" }, "paused": { "type": "boolean" }, "poll_ms": { "type": "integer" }, "delay_ms": { "type": "integer" },
+          "last_active_app": { "type": "string" }, "last_active_id": { "type": "string" }, "relaunch_count": { "type": "integer" },
+          "last_relaunch": { "type": "string" }, "last_error": { "type": "string" }, "reachable": { "type": "boolean" }, "power_mode": { "type": "string" }
+        }
+      },
+      "OK": { "type": "object", "properties": { "ok": { "type": "boolean" }, "action": { "type": "string" } } }
+    },
+    "responses": {
+      "Error": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "OK": { "description": "Done", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OK" } } } }
+    },
+    "parameters": {
+      "id": { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } },
+      "appId": { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Roku app id (e.g. 12 for Netflix, 837 for YouTube, dev for the sideloaded channel)" }
+    }
+  },
+  "security": [{ "bearer": [] }],
+  "paths": {
+    "/api/v1/ping": { "get": { "summary": "Liveness (no auth)", "security": [], "responses": { "200": { "description": "ok" } } } },
+    "/api/v1/status": { "get": { "summary": "Server, TV and watchdog status", "responses": { "200": { "description": "ok" } } } },
+    "/api/v1/theme": { "get": { "summary": "Theme colors", "responses": { "200": { "description": "ok" } } } },
+    "/api/v1/config": {
+      "get": { "summary": "Public config (no secrets)", "responses": { "200": { "description": "ok" } } },
+      "patch": { "summary": "Update pinned apps, theme, dev password, show_all_apps", "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "pinned_apps": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "label": { "type": "string" } } } }, "show_all_apps": { "type": "boolean" }, "dev_password": { "type": "string" }, "theme": { "type": "object" } } } } } }, "responses": { "200": { "description": "ok" } } }
+    },
+
+    "/api/v1/lists": {
+      "get": { "summary": "All todo lists with counts", "tags": ["todos"], "responses": { "200": { "description": "ok", "content": { "application/json": { "schema": { "type": "object", "properties": { "lists": { "type": "array", "items": { "$ref": "#/components/schemas/List" } } } } } } } } },
+      "post": { "summary": "Create a list", "tags": ["todos"], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" }, "color": { "type": "string" } } } } } }, "responses": { "201": { "description": "created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/List" } } } } } }
+    },
+    "/api/v1/lists/reorder": { "post": { "summary": "Reorder lists", "tags": ["todos"], "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "ids": { "type": "array", "items": { "type": "integer" } } } } } } }, "responses": { "200": { "description": "ok" } } } },
+    "/api/v1/lists/{id}": {
+      "parameters": [{ "$ref": "#/components/parameters/id" }],
+      "get": { "summary": "Get a list", "tags": ["todos"], "responses": { "200": { "description": "ok" }, "404": { "$ref": "#/components/responses/Error" } } },
+      "patch": { "summary": "Rename/recolor a list", "tags": ["todos"], "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "name": { "type": "string" }, "color": { "type": "string" } } } } } }, "responses": { "200": { "description": "ok" } } },
+      "delete": { "summary": "Delete a list and its items", "tags": ["todos"], "responses": { "204": { "description": "deleted" } } }
+    },
+    "/api/v1/lists/{id}/items": {
+      "parameters": [{ "$ref": "#/components/parameters/id" }],
+      "get": { "summary": "Items in a list", "tags": ["todos"], "parameters": [{ "name": "done", "in": "query", "schema": { "type": "boolean" } }, { "name": "tag", "in": "query", "schema": { "type": "string" } }, { "name": "q", "in": "query", "schema": { "type": "string" } }], "responses": { "200": { "description": "ok" } } },
+      "post": { "summary": "Create an item in this list", "tags": ["todos"], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ItemInput" } } } }, "responses": { "201": { "description": "created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Item" } } } } } }
+    },
+    "/api/v1/lists/{id}/clear-done": { "parameters": [{ "$ref": "#/components/parameters/id" }], "post": { "summary": "Delete completed items in a list", "tags": ["todos"], "responses": { "200": { "description": "ok" } } } },
+    "/api/v1/items": {
+      "get": { "summary": "Query items across lists", "tags": ["todos"], "parameters": [{ "name": "list_id", "in": "query", "schema": { "type": "integer" } }, { "name": "done", "in": "query", "schema": { "type": "boolean" } }, { "name": "tag", "in": "query", "schema": { "type": "string" } }, { "name": "q", "in": "query", "schema": { "type": "string" } }, { "name": "due_before", "in": "query", "schema": { "type": "string", "format": "date-time" } }, { "name": "limit", "in": "query", "schema": { "type": "integer" } }], "responses": { "200": { "description": "ok", "content": { "application/json": { "schema": { "type": "object", "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Item" } } } } } } } } },
+      "post": { "summary": "Create an item (defaults to the first list)", "tags": ["todos"], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ItemInput" } } } }, "responses": { "201": { "description": "created" } } }
+    },
+    "/api/v1/items/reorder": { "post": { "summary": "Set item order (ids in new order)", "tags": ["todos"], "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "ids": { "type": "array", "items": { "type": "integer" } } } } } } }, "responses": { "200": { "description": "ok" } } } },
+    "/api/v1/items/{id}": {
+      "parameters": [{ "$ref": "#/components/parameters/id" }],
+      "get": { "summary": "Get an item", "tags": ["todos"], "responses": { "200": { "description": "ok" } } },
+      "patch": { "summary": "Update fields of an item", "tags": ["todos"], "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ItemInput" } } } }, "responses": { "200": { "description": "ok" } } },
+      "delete": { "summary": "Delete an item", "tags": ["todos"], "responses": { "204": { "description": "deleted" } } }
+    },
+    "/api/v1/items/{id}/toggle": { "parameters": [{ "$ref": "#/components/parameters/id" }], "post": { "summary": "Toggle done", "tags": ["todos"], "responses": { "200": { "description": "ok" } } } },
+    "/api/v1/items/{id}/complete": { "parameters": [{ "$ref": "#/components/parameters/id" }], "post": { "summary": "Mark done", "tags": ["todos"], "responses": { "200": { "description": "ok" } } } },
+    "/api/v1/items/{id}/uncomplete": { "parameters": [{ "$ref": "#/components/parameters/id" }], "post": { "summary": "Mark not done", "tags": ["todos"], "responses": { "200": { "description": "ok" } } } },
+    "/api/v1/tags": { "get": { "summary": "All tags in use", "tags": ["todos"], "responses": { "200": { "description": "ok" } } } },
+
+    "/api/v1/notes": {
+      "get": { "summary": "All notes (pinned first)", "tags": ["notes"], "responses": { "200": { "description": "ok" } } },
+      "post": { "summary": "Create a note", "tags": ["notes"], "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NoteInput" } } } }, "responses": { "201": { "description": "created" } } }
+    },
+    "/api/v1/notes/{id}": {
+      "parameters": [{ "$ref": "#/components/parameters/id" }],
+      "get": { "summary": "Get a note", "tags": ["notes"], "responses": { "200": { "description": "ok" } } },
+      "patch": { "summary": "Update a note", "tags": ["notes"], "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NoteInput" } } } }, "responses": { "200": { "description": "ok" } } },
+      "delete": { "summary": "Delete a note", "tags": ["notes"], "responses": { "204": { "description": "deleted" } } }
+    },
+    "/api/v1/quicktext": {
+      "get": { "summary": "Single free-text scratchpad", "tags": ["notes"], "responses": { "200": { "description": "ok" } } },
+      "put": { "summary": "Replace the scratchpad text", "tags": ["notes"], "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "text": { "type": "string" } } } } } }, "responses": { "200": { "description": "ok" } } }
+    },
+
+    "/api/v1/tv/info": { "get": { "summary": "Roku device-info", "tags": ["tv"], "responses": { "200": { "description": "ok" } } } },
+    "/api/v1/tv/apps": { "get": { "summary": "Installed channels (needs ECP Network access = Default)", "tags": ["tv"], "responses": { "200": { "description": "ok", "content": { "application/json": { "schema": { "type": "object", "properties": { "apps": { "type": "array", "items": { "$ref": "#/components/schemas/App" } } } } } } }, "403": { "$ref": "#/components/responses/Error" } } } },
+    "/api/v1/tv/apps/{id}/icon": { "parameters": [{ "$ref": "#/components/parameters/appId" }], "get": { "summary": "Channel icon image", "tags": ["tv"], "responses": { "200": { "description": "image" } } } },
+    "/api/v1/tv/active": { "get": { "summary": "Active app on the TV", "tags": ["tv"], "responses": { "200": { "description": "ok" } } } },
+    "/api/v1/tv/inputs": { "get": { "summary": "Known TV inputs", "tags": ["tv"], "responses": { "200": { "description": "ok" } } } },
+    "/api/v1/tv/tiles": { "get": { "summary": "Tiles for the dashboard rail: inputs + pinned apps", "tags": ["tv"], "responses": { "200": { "description": "ok", "content": { "application/json": { "schema": { "type": "object", "properties": { "tiles": { "type": "array", "items": { "$ref": "#/components/schemas/Tile" } } } } } } } } } },
+    "/api/v1/tv/input/{id}": { "post": { "summary": "Switch input", "tags": ["tv"], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "enum": ["hdmi1", "hdmi2", "hdmi3", "hdmi4", "dtv", "tvinput.hdmi1", "tvinput.hdmi2", "tvinput.hdmi3", "tvinput.hdmi4", "tvinput.dtv"] } }], "responses": { "200": { "$ref": "#/components/responses/OK" } } } },
+    "/api/v1/tv/launch/{id}": { "parameters": [{ "$ref": "#/components/parameters/appId" }], "post": { "summary": "Launch an app by id; extra query params are passed to the app", "tags": ["tv"], "responses": { "200": { "$ref": "#/components/responses/OK" } } } },
+    "/api/v1/tv/key/{key}": { "post": { "summary": "Send a remote keypress", "tags": ["tv"], "parameters": [{ "name": "key", "in": "path", "required": true, "schema": { "type": "string", "enum": ["Home", "Rev", "Fwd", "Play", "Select", "Left", "Right", "Down", "Up", "Back", "InstantReplay", "Info", "Backspace", "Search", "Enter", "VolumeDown", "VolumeMute", "VolumeUp", "PowerOff", "PowerOn", "ChannelUp", "ChannelDown", "InputTuner", "InputHDMI1", "InputHDMI2", "InputHDMI3", "InputHDMI4"] } }], "responses": { "200": { "$ref": "#/components/responses/OK" } } } },
+    "/api/v1/tv/keydown/{key}": { "post": { "summary": "Key down (hold)", "tags": ["tv"], "parameters": [{ "name": "key", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "$ref": "#/components/responses/OK" } } } },
+    "/api/v1/tv/keyup/{key}": { "post": { "summary": "Key up (release)", "tags": ["tv"], "parameters": [{ "name": "key", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "$ref": "#/components/responses/OK" } } } },
+    "/api/v1/tv/volume/up": { "post": { "summary": "Volume up", "tags": ["tv"], "responses": { "200": { "$ref": "#/components/responses/OK" } } } },
+    "/api/v1/tv/volume/down": { "post": { "summary": "Volume down", "tags": ["tv"], "responses": { "200": { "$ref": "#/components/responses/OK" } } } },
+    "/api/v1/tv/volume/mute": { "post": { "summary": "Toggle mute", "tags": ["tv"], "responses": { "200": { "$ref": "#/components/responses/OK" } } } },
+    "/api/v1/tv/power/on": { "post": { "summary": "Power on", "tags": ["tv"], "responses": { "200": { "$ref": "#/components/responses/OK" } } } },
+    "/api/v1/tv/power/off": { "post": { "summary": "Power off (standby)", "tags": ["tv"], "responses": { "200": { "$ref": "#/components/responses/OK" } } } },
+    "/api/v1/tv/power/toggle": { "post": { "summary": "Toggle power based on current state", "tags": ["tv"], "responses": { "200": { "$ref": "#/components/responses/OK" } } } },
+    "/api/v1/tv/home": { "post": { "summary": "Go to the Roku home screen and pause the watchdog 60 s", "tags": ["tv"], "responses": { "200": { "$ref": "#/components/responses/OK" } } } },
+    "/api/v1/tv/dashboard": { "post": { "summary": "Launch the Nova dashboard channel (dev)", "tags": ["tv"], "responses": { "200": { "$ref": "#/components/responses/OK" } } } },
+    "/api/v1/tv/text": { "post": { "summary": "Type text into the focused Roku field", "tags": ["tv"], "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "text": { "type": "string" } } } } } }, "responses": { "200": { "$ref": "#/components/responses/OK" } } } },
+    "/api/v1/tv/watchdog": {
+      "get": { "summary": "Watchdog status", "tags": ["tv"], "responses": { "200": { "description": "ok", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Watchdog" } } } } } },
+      "patch": { "summary": "Enable/disable, set delay/poll, or pause for N seconds", "tags": ["tv"], "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "enabled": { "type": "boolean" }, "delay_ms": { "type": "integer" }, "poll_ms": { "type": "integer" }, "pause_s": { "type": "integer" } } } } } }, "responses": { "200": { "description": "ok" } } }
+    },
+    "/api/v1/tv/install": { "post": { "summary": "Sideload the embedded channel to the TV (dev mode + dev_password required); launches it unless ?launch=false", "tags": ["tv"], "responses": { "200": { "description": "installed" }, "502": { "$ref": "#/components/responses/Error" } } } },
+    "/api/v1/tv/uninstall": { "post": { "summary": "Remove the sideloaded channel and disable the watchdog", "tags": ["tv"], "responses": { "200": { "description": "ok" } } } },
+    "/api/v1/tv/screenshot": { "get": { "summary": "Screenshot of the running dev channel (via the dev installer)", "tags": ["tv"], "responses": { "200": { "description": "image" } } } },
+    "/api/v1/channel/log": {
+      "get": { "summary": "Last diagnostics the Roku channel reported", "tags": ["channel"], "responses": { "200": { "description": "ok" } } },
+      "post": { "summary": "Channel diagnostics sink", "tags": ["channel"], "responses": { "200": { "description": "ok" } } }
+    },
+    "/channel.zip": { "get": { "summary": "Download the sideload package (no auth)", "security": [], "responses": { "200": { "description": "zip" } } } }
+  }
+}

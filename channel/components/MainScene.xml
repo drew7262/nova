@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="MainScene" extends="Scene">
+  <interface>
+    <field id="launchArgs" type="assocarray" />
+    <field id="inputArgs" type="assocarray" />
+    <field id="isScreensaver" type="boolean" value="false" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/NovaConfig.brs" />
+  <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />
+  <children>
+    <Rectangle id="bg" width="1920" height="1080" color="#0B1A33" />
+    <Label id="clock" translation="[96, 80]" font="font:LargeBoldSystemFont" color="#E6EEFF" text="--:--" />
+    <Label id="date" translation="[96, 230]" font="font:MediumSystemFont" color="#8FA6CC" text="" />
+    <Label id="status" translation="[96, 400]" width="1728" wrap="true" font="font:MediumSystemFont" color="#E6EEFF" text="Nova starting..." />
+    <Label id="probe" translation="[96, 520]" width="1728" height="480" wrap="true" font="font:SmallestSystemFont" color="#8FA6CC" text="" />
+    <Timer id="clockTimer" repeat="true" duration="1" />
+  </children>
+</component>

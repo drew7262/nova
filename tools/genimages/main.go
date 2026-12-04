@@ -1,0 +1,74 @@
+// genimages writes the channel's icon and splash PNGs (dark blue, accent ring).
+package main
+
+import (
+	"image"
+	"image/color"
+	"image/png"
+	"math"
+	"os"
+	"path/filepath"
+)
+
+func paint(w, h int, ring bool) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	top := color.RGBA{0x0F, 0x24, 0x47, 0xFF}
+	bot := color.RGBA{0x0B, 0x1A, 0x33, 0xFF}
+	for y := 0; y < h; y++ {
+		t := float64(y) / float64(h)
+		c := color.RGBA{
+			uint8(float64(top.R)*(1-t) + float64(bot.R)*t),
+			uint8(float64(top.G)*(1-t) + float64(bot.G)*t),
+			uint8(float64(top.B)*(1-t) + float64(bot.B)*t), 0xFF}
+		for x := 0; x < w; x++ {
+			img.SetRGBA(x, y, c)
+		}
+	}
+	if ring {
+		cx, cy := float64(w)/2, float64(h)/2
+		r := math.Min(cx, cy) * 0.55
+		accent := color.RGBA{0x4C, 0x8D, 0xFF, 0xFF}
+		text := color.RGBA{0xE6, 0xEE, 0xFF, 0xFF}
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				d := math.Hypot(float64(x)-cx, float64(y)-cy)
+				if d < r && d > r*0.78 {
+					img.SetRGBA(x, y, accent)
+				}
+				// A simple "N": two verticals and a diagonal.
+				nx, ny := (float64(x)-cx)/r, (float64(y)-cy)/r
+				if ny > -0.42 && ny < 0.42 {
+					if math.Abs(nx+0.32) < 0.07 || math.Abs(nx-0.32) < 0.07 || math.Abs(nx-(ny*0.76)) < 0.07 {
+						img.SetRGBA(x, y, text)
+					}
+				}
+			}
+		}
+	}
+	return img
+}
+
+func write(dir, name string, w, h int, ring bool) {
+	f, err := os.Create(filepath.Join(dir, name))
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, paint(w, h, ring)); err != nil {
+		panic(err)
+	}
+}
+
+func main() {
+	dir := "channel/images"
+	if len(os.Args) > 1 {
+		dir = os.Args[1]
+	}
+	os.MkdirAll(dir, 0o755)
+	write(dir, "icon_focus_hd.png", 336, 210, true)
+	write(dir, "icon_focus_sd.png", 248, 140, true)
+	write(dir, "splash_fhd.png", 1920, 1080, true)
+	write(dir, "splash_hd.png", 1280, 720, true)
+	write(dir, "splash_sd.png", 720, 480, true)
+	write(dir, "tile_bg.png", 32, 32, false)
+}

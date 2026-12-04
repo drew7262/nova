@@ -1,0 +1,7 @@
+/dist/
+/nova.exe
+/nova.json
+/nova.db*
+/logs/
+/channel.zip
+/internal/api/channel.zip

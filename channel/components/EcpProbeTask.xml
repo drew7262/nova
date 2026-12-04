@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Experiment: can the channel reach ECP on its own TV at 127.0.0.1:8060? -->
+<component name="EcpProbeTask" extends="Task">
+  <interface>
+    <field id="serverUrl" type="string" />
+    <field id="token" type="string" />
+    <field id="doVolume" type="boolean" value="true" />
+    <!-- { ok, summary, steps[] } -->
+    <field id="result" type="assocarray" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/HttpTask.brs" />
+  <script type="text/brightscript" uri="pkg:/components/EcpProbeTask.brs" />
+</component>

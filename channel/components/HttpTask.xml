@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Generic one-shot HTTP task: set url/method/body/headers, observe "response". -->
+<component name="HttpTask" extends="Task">
+  <interface>
+    <field id="url" type="string" />
+    <field id="method" type="string" value="GET" />
+    <field id="body" type="string" />
+    <field id="token" type="string" />
+    <field id="timeoutMs" type="integer" value="6000" />
+    <field id="tag" type="string" />
+    <!-- { code, body, json, error, tag, ms } -->
+    <field id="response" type="assocarray" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/HttpTask.brs" />
+</component>
