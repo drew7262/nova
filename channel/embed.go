@@ -14,7 +14,7 @@ import (
 	"nova/internal/config"
 )
 
-//go:embed manifest source components images
+//go:embed manifest source components images sounds
 var files embed.FS
 
 type Options struct {

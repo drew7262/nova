@@ -99,9 +99,11 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
-		db.Close()
-		return nil, err
+	for _, sch := range []string{schema, authSchema, alertSchema, scriptSchema} {
+		if _, err := db.Exec(sch); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	s := &Store{db: db}
 	// Seed a default list so the TV has something to show.

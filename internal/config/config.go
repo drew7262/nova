@@ -38,6 +38,36 @@ type Theme struct {
 type PinnedApp struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+	// Optional deep link: ECP launch params contentID / mediaType.
+	ContentID string `json:"content_id,omitempty"`
+	MediaType string `json:"media_type,omitempty"`
+}
+
+type Sidecard struct {
+	MaxEntries int `json:"max_entries"`
+}
+
+type YouTube struct {
+	APIKey       string `json:"api_key"`
+	ClientID     string `json:"client_id"`
+	ClientSecret string `json:"client_secret"`
+	RefreshToken string `json:"refresh_token"`
+	Region       string `json:"region"`
+	// Channels shown on the browse screen without OAuth.
+	Channels []PinnedApp `json:"channels"`
+}
+
+type Update struct {
+	Repo           string `json:"repo"` // owner/name on GitHub
+	Token          string `json:"token"`
+	Auto           bool   `json:"auto"`
+	CheckIntervalH int    `json:"check_interval_h"`
+	QuietHours     string `json:"quiet_hours"` // "18:00-23:30": no automatic updates in this local window
+}
+
+type Scripts struct {
+	DefaultTimeoutS int `json:"default_timeout_s"`
+	MaxTimeoutS     int `json:"max_timeout_s"`
 }
 
 type Config struct {
@@ -50,7 +80,11 @@ type Config struct {
 	Theme    Theme       `json:"theme"`
 	Pinned   []PinnedApp `json:"pinned_apps"`
 	// Which apps to show as tiles. "all" lists every installed channel.
-	ShowAllApps bool `json:"show_all_apps"`
+	ShowAllApps bool     `json:"show_all_apps"`
+	Sidecard    Sidecard `json:"sidecard"`
+	YouTube     YouTube  `json:"youtube"`
+	Update      Update   `json:"update"`
+	Scripts     Scripts  `json:"scripts"`
 }
 
 func Default() Config {
@@ -77,6 +111,10 @@ func Default() Config {
 			{ID: "12", Label: "Netflix"},
 			{ID: "837", Label: "YouTube"},
 		},
+		Sidecard: Sidecard{MaxEntries: 20},
+		YouTube:  YouTube{Region: "US", Channels: []PinnedApp{}},
+		Update:   Update{Repo: "drew7262/nova", CheckIntervalH: 6, QuietHours: "18:00-23:30"},
+		Scripts:  Scripts{DefaultTimeoutS: 10, MaxTimeoutS: 120},
 	}
 }
 
@@ -123,6 +161,21 @@ func Load(path string) (Config, bool, error) {
 	}
 	if cfg.Watchdog.DelayMs <= 0 {
 		cfg.Watchdog.DelayMs = 1500
+	}
+	if cfg.Sidecard.MaxEntries <= 0 {
+		cfg.Sidecard.MaxEntries = 20
+	}
+	if cfg.Scripts.DefaultTimeoutS <= 0 {
+		cfg.Scripts.DefaultTimeoutS = 10
+	}
+	if cfg.Scripts.MaxTimeoutS <= 0 {
+		cfg.Scripts.MaxTimeoutS = 120
+	}
+	if cfg.Update.CheckIntervalH <= 0 {
+		cfg.Update.CheckIntervalH = 6
+	}
+	if cfg.Update.Repo == "" {
+		cfg.Update.Repo = "drew7262/nova"
 	}
 	return cfg, false, nil
 }

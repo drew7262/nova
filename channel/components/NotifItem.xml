@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="NotifItem" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="onContent" />
+    <field id="itemHasFocus" type="boolean" onChange="onFocus" />
+    <field id="gridHasFocus" type="boolean" onChange="onFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/NovaConfig.brs" />
+  <script type="text/brightscript" uri="pkg:/components/NotifItem.brs" />
+  <children>
+    <Rectangle id="bg" width="1100" height="110" color="#152D5A" />
+    <Rectangle id="bar" width="8" height="110" color="#4C8DFF" />
+    <Rectangle id="dot" translation="[28, 22]" width="14" height="14" color="#4C8DFF" visible="false" />
+    <Label id="title" translation="[56, 12]" width="1000" color="#E6EEFF" font="font:MediumBoldSystemFont" />
+    <Label id="body" translation="[56, 52]" width="840" color="#8FA6CC" font="font:SmallestSystemFont" />
+    <Label id="when" translation="[900, 56]" width="180" horizAlign="right" color="#5F76A3" font="font:SmallestSystemFont" />
+  </children>
+</component>

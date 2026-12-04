@@ -33,8 +33,11 @@ function NovaHttp(url as String, method as String, body as String, token as Stri
         result.code = msg.GetResponseCode()
         result.body = msg.GetString()
         if result.code < 0 then result.error = msg.GetFailureReason()
-        if result.code >= 200 and result.code < 300 and Left(LCase(result.body), 1) = "{" or Left(LCase(result.body), 1) = "[" then
+        first = Left(result.body, 1)
+        if first = "{" or first = "[" then
             result.json = ParseJson(result.body)
+            ' Error bodies look like {"error": "...", "status": 412}
+            if result.code >= 400 and result.json <> invalid and result.json.error <> invalid then result.error = result.json.error
         end if
     else
         xfer.AsyncCancel()

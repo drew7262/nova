@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nova · Sign in</title>
+<link rel="stylesheet" href="app.css">
+<style>
+.wrap{max-width:380px;margin:12vh auto;padding:0 16px}
+.wrap h1{display:flex;align-items:center;gap:10px;font-size:26px}
+.card form{display:flex;flex-direction:column;gap:10px}
+.err{color:var(--danger);font-size:14px;min-height:1.2em}
+.or{text-align:center;color:var(--muted);font-size:13px;margin:6px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1><span class="ring"></span> Nova</h1>
+  <div class="card">
+    <form id="f">
+      <input name="username" placeholder="Username" autocomplete="username" required autofocus>
+      <input name="password" type="password" placeholder="Password" autocomplete="current-password" required>
+      <button class="primary" type="submit">Sign in</button>
+      <div class="err" id="err"></div>
+    </form>
+    <div class="or">or</div>
+    <form id="t">
+      <input name="token" placeholder="Paste an API token" autocomplete="off">
+      <button type="submit">Use token</button>
+    </form>
+  </div>
+  <p class="small muted">Sessions last 30 days. Agents: see <a href="/api/openapi.json">the API spec</a>.</p>
+</div>
+<script>
+const next = new URLSearchParams(location.search).get('next') || '/';
+document.getElementById('f').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target, err = document.getElementById('err');
+  err.textContent = '';
+  const r = await fetch('/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: f.username.value, password: f.password.value }) });
+  if (r.ok) { localStorage.removeItem('nova_token'); location.href = next; }
+  else err.textContent = (await r.json().catch(() => ({}))).error || 'Sign in failed';
+};
+document.getElementById('t').onsubmit = e => {
+  e.preventDefault();
+  const t = e.target.token.value.trim();
+  if (t) { localStorage.setItem('nova_token', t); location.href = next; }
+};
+</script>
+</body>
+</html>

@@ -8,15 +8,32 @@ sub init()
     NovaFontSize(m.top.findNode("listTabs"), 22)
     NovaFontSize(m.top.findNode("empty"), 32)
     NovaFontSize(m.top.findNode("hint"), 22)
-    NovaFontSize(m.top.findNode("clock"), 128)
+    NovaFontSize(m.top.findNode("clock"), 110)
     NovaFontSize(m.top.findNode("ampm"), 34)
-    NovaFontSize(m.top.findNode("date"), 30)
-    NovaFontSize(m.top.findNode("notesTitle"), 24)
-    NovaFontSize(m.top.findNode("notes"), 26)
+    NovaFontSize(m.top.findNode("date"), 24)
+    NovaFontSize(m.top.findNode("notesTitle"), 22)
+    NovaFontSize(m.top.findNode("notes"), 24)
     NovaFontSize(m.top.findNode("status"), 20)
     NovaFontSize(m.top.findNode("toast"), 24)
+    NovaFontSize(m.top.findNode("sideTitle"), 22)
+    NovaFontSize(m.top.findNode("sideAge"), 20)
+    NovaFontSize(m.top.findNode("sideHead"), 30)
+    NovaFontSize(m.top.findNode("sideBody"), 24)
+    NovaFontSize(m.top.findNode("notifTitle"), 44)
+    NovaFontSize(m.top.findNode("notifSub"), 24)
+    NovaFontSize(m.top.findNode("notifEmpty"), 32)
+    NovaFontSize(m.top.findNode("notifHint"), 22)
+    NovaFontSize(m.top.findNode("ytTitle"), 44)
+    NovaFontSize(m.top.findNode("ytTabs"), 24)
+    NovaFontSize(m.top.findNode("ytQuery"), 26)
+    NovaFontSize(m.top.findNode("ytMsg"), 32)
+    NovaFontSize(m.top.findNode("ytHint"), 22)
+    NovaFontSize(m.top.findNode("alertKicker"), 26)
+    NovaFontSize(m.top.findNode("alertTitle"), 72)
+    NovaFontSize(m.top.findNode("alertBody"), 40)
+    NovaFontSize(m.top.findNode("alertHint"), 24)
     m.cfg = NovaLoadConfig()
-    for each id in ["rail", "todos", "notes", "notesFocus", "clock", "ampm", "date", "listName", "listCount", "listTabs", "empty", "status", "toast", "hint", "brand"]
+    for each id in ["rail", "todos", "notes", "notesFocus", "notesGroup", "notesPanel", "clock", "ampm", "date", "listName", "listCount", "listTabs", "empty", "status", "toast", "hint", "brand", "sideGroup", "sideFocus", "sidePanel", "sideBar", "sideAge", "sideHead", "sideBody", "notifScreen", "notifSub", "notifGrid", "notifEmpty", "ytScreen", "ytTabs", "ytQuery", "ytGrid", "ytMsg", "toasts", "alertScreen", "alertBar", "alertKicker", "alertTitle", "alertBody", "chime"]
         m[id] = m.top.findNode(id)
     end for
     m.lists = []
@@ -24,6 +41,24 @@ sub init()
     m.items = []
     m.pending = {}
     m.focusArea = "rail"
+    m.overlay = ""
+    m.toastList = []
+    m.alertUntil = 0
+    m.alertId = 0
+    m.unread = 0
+    m.sidecard = invalid
+    m.sideEntries = []
+    m.sideUpdated = 0
+    m.notifs = []
+    m.ytVideos = []
+    m.ytSource = 0
+    m.ytQueryText = ""
+    m.scriptsList = []
+    m.ytChannels = []
+    m.ytSources = invalid
+    m.notifGrid.observeField("itemSelected", "onNotifSelected")
+    m.ytGrid.observeField("itemSelected", "onVideoSelected")
+    layoutRight()
 
     m.rail.observeField("itemSelected", "onTileSelected")
     m.todos.observeField("itemSelected", "onTodoSelected")
@@ -48,8 +83,17 @@ sub init()
     end if
     loadTiles()
     refreshData()
+    loadSidecard()
+    loadUnread()
+    apiCall("GET", "/api/v1/youtube/status", "", "ytstatus")
+    startEvents()
     m.rail.setFocus(true)
     m.top.observeField("isScreensaver", "onScreensaver")
+    onLaunchArgs()
+end sub
+
+sub onLaunchArgs()
+    handleArgs(m.top.launchArgs)
 end sub
 
 sub onScreensaver()
@@ -59,10 +103,22 @@ sub onScreensaver()
 end sub
 
 sub onInputArgs()
-    ' Deep link / ECP input: /input?nova=refresh
-    args = m.top.inputArgs
-    if args <> invalid and args.nova <> invalid then
-        if args.nova = "refresh" then refreshData()
+    handleArgs(m.top.inputArgs)
+end sub
+
+' Launch / ECP input args: nova=refresh | nova=alert&id=N | nova=notifications | nova=youtube
+sub handleArgs(args as Object)
+    if args = invalid or args.nova = invalid then return
+    if args.nova = "refresh" then
+        refreshData()
+    else if args.nova = "alert" and args.id <> invalid then
+        if m.alertId.ToStr() <> args.id and not hasToast(args.id) then
+            apiCall("GET", "/api/v1/notifications/" + args.id, "", "notifone")
+        end if
+    else if args.nova = "notifications" then
+        openNotifications()
+    else if args.nova = "youtube" then
+        openYouTube()
     end if
 end sub
 
@@ -81,6 +137,7 @@ sub onTick()
     m.clock.text = h12.ToStr() + ":" + mm
     m.ampm.text = ampm
     m.date.text = dt.AsDateStringLoc("full")
+    tickOverlays(CreateObject("roDateTime").AsSeconds())
 end sub
 
 ' ---------- HTTP plumbing ----------
@@ -111,7 +168,8 @@ sub onApi(ev as Object)
         if r.code = 401 then msg = "bad API token (press * to fix)"
         m.status.text = shortUrl(m.cfg.server_url) + "   ·   " + msg
         print "[nova] api "; tag; " failed: "; msg
-        if tag = "action" or tag = "toggle" or tag = "delete" then showToast("Failed: " + msg)
+        if tag = "action" or tag = "toggle" or tag = "delete" or tag = "scriptrun" then showToast("Failed: " + msg)
+        if tag = "yt" then ytMessage(msg)
         return
     end if
     m.status.text = shortUrl(m.cfg.server_url) + "   ·   synced " + m.clock.text + " " + m.ampm.text
@@ -132,6 +190,29 @@ sub onApi(ev as Object)
         loadLists()
     else if tag = "action" then
         showToast("Done")
+    else if tag = "sidecard" then
+        onSidecard(r.json)
+    else if tag = "unread" then
+        onUnread(r.json)
+    else if tag = "notifs" then
+        onNotifs(r.json)
+    else if tag = "notifone" then
+        if r.json <> invalid then showNotification(r.json)
+    else if tag = "nread" then
+        loadUnread()
+    else if tag = "clearside" then
+        showToast("Sidecard cleared")
+    else if tag = "yt" then
+        onVideos(r.json)
+    else if tag = "scripts" then
+        onScripts(r.json)
+    else if tag = "scriptrun" then
+        onScriptRun(r.json)
+    else if tag = "ytstatus" then
+        if r.json <> invalid and r.json.channels <> invalid then
+            m.ytChannels = r.json.channels
+            m.ytSources = invalid
+        end if
     end if
 end sub
 
@@ -169,7 +250,13 @@ sub onTiles(json as Object)
             if t.icon <> invalid and t.icon <> "" then n.iconUrl = m.cfg.server_url + t.icon + "?token=" + m.cfg.token
         end if
     end for
-    ' Extra tiles at the bottom: Roku Home and Settings.
+    ' Extra tiles at the bottom: Notifications, Scripts, Roku Home and Settings.
+    n = content.CreateChild("ContentNode")
+    n.title = notifTileLabel()
+    n.addFields({ action: "", kind: "notifications", tileId: "notifications", iconUrl: "", subtitle: "" })
+    n = content.CreateChild("ContentNode")
+    n.title = "Scripts"
+    n.addFields({ action: "", kind: "scripts", tileId: "scripts", iconUrl: "", subtitle: "" })
     n = content.CreateChild("ContentNode")
     n.title = "Roku Home"
     n.addFields({ action: "/api/v1/tv/home", kind: "home", tileId: "home", iconUrl: "", subtitle: "" })
@@ -291,6 +378,15 @@ sub onTileSelected()
     if c = invalid then return
     if c.kind = "settings" then
         openSettings()
+        return
+    else if c.kind = "notifications" then
+        openNotifications()
+        return
+    else if c.kind = "scripts" then
+        openScripts()
+        return
+    else if c.kind = "youtube" then
+        openYouTube()
         return
     end if
     showToast(c.title + "...")
@@ -436,12 +532,16 @@ end sub
 ' ---------- focus / keys ----------
 
 sub setArea(area as String)
+    if area = "side" and not m.sideGroup.visible then area = "notes"
     m.focusArea = area
     m.notesFocus.visible = (area = "notes")
+    m.sideFocus.visible = (area = "side")
     if area = "rail" then
         m.rail.setFocus(true)
     else if area = "todos" then
         m.todos.setFocus(true)
+    else if area = "side" then
+        m.sideBody.setFocus(true)
     else
         m.notes.setFocus(true)
     end if
@@ -450,23 +550,37 @@ end sub
 function onKeyEvent(key as String, press as Boolean) as Boolean
     if not press then return false
     if m.top.isScreensaver then return false
+    if m.overlay <> "" then return overlayKey(key)
     if key = "right" then
         if m.focusArea = "rail" then
             setArea("todos")
         else if m.focusArea = "todos" then
+            setArea("side")
+        else if m.focusArea = "side" then
             setArea("notes")
         end if
         return true
     else if key = "left" then
         if m.focusArea = "notes" then
+            setArea("side")
+            if m.focusArea = "notes" then setArea("todos")
+        else if m.focusArea = "side" then
             setArea("todos")
         else if m.focusArea = "todos" then
             setArea("rail")
         end if
         return true
+    else if key = "down" and m.focusArea = "side" then
+        setArea("notes")
+        return true
+    else if key = "up" and m.focusArea = "notes" and m.sideGroup.visible then
+        setArea("side")
+        return true
     else if key = "options" then
         if m.focusArea = "todos" and m.items.Count() > 0 then
             openDetails()
+        else if m.focusArea = "side" then
+            confirmClearSidecard()
         else
             openSettings()
         end if
@@ -480,7 +594,8 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
         refreshData()
         return true
     else if key = "back" then
-        ' Swallow Back: this is the home screen now.
+        ' Back dismisses the newest toast; otherwise swallowed (this is the home screen).
+        if m.toastList.Count() > 0 then dismissToast(m.toastList.Count() - 1, true)
         return true
     end if
     return false

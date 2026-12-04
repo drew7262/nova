@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="VideoItem" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="onContent" />
+    <field id="itemHasFocus" type="boolean" onChange="onFocus" />
+    <field id="gridHasFocus" type="boolean" onChange="onFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/NovaConfig.brs" />
+  <script type="text/brightscript" uri="pkg:/components/VideoItem.brs" />
+  <children>
+    <Rectangle id="bg" width="420" height="330" color="#152D5A" />
+    <Poster id="thumb" translation="[10, 10]" width="400" height="225" loadDisplayMode="scaleToZoom" />
+    <Label id="title" translation="[14, 242]" width="392" height="56" wrap="true" maxLines="2" color="#E6EEFF" font="font:SmallestSystemFont" />
+    <Label id="channel" translation="[14, 298]" width="392" color="#8FA6CC" font="font:SmallestSystemFont" />
+  </children>
+</component>

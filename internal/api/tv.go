@@ -51,6 +51,9 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 		"pinned_apps":   s.cfg.Pinned,
 		"show_all_apps": s.cfg.ShowAllApps,
 		"config_path":   s.cfgPath,
+		"youtube":       map[string]any{"api_key_set": s.cfg.YouTube.APIKey != "", "client_id": s.cfg.YouTube.ClientID, "client_secret_set": s.cfg.YouTube.ClientSecret != "", "signed_in": s.cfg.YouTube.RefreshToken != "", "region": s.cfg.YouTube.Region, "channels": s.cfg.YouTube.Channels},
+		"update":        map[string]any{"repo": s.cfg.Update.Repo, "token_set": s.cfg.Update.Token != "", "auto": s.cfg.Update.Auto, "quiet_hours": s.cfg.Update.QuietHours},
+		"version":       s.version,
 	})
 }
 
@@ -60,6 +63,13 @@ func (s *Server) handlePatchConfig(w http.ResponseWriter, r *http.Request) {
 		ShowAllApps *bool               `json:"show_all_apps"`
 		DevPassword *string             `json:"dev_password"`
 		Theme       *config.Theme       `json:"theme"`
+		YouTube     *struct {
+			APIKey       *string             `json:"api_key"`
+			ClientID     *string             `json:"client_id"`
+			ClientSecret *string             `json:"client_secret"`
+			Region       *string             `json:"region"`
+			Channels     *[]config.PinnedApp `json:"channels"`
+		} `json:"youtube"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, 400, err.Error())
@@ -77,6 +87,27 @@ func (s *Server) handlePatchConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Theme != nil {
 		s.cfg.Theme = *in.Theme
+	}
+	if in.YouTube != nil {
+		y := &s.cfg.YouTube
+		if in.YouTube.APIKey != nil {
+			y.APIKey = strings.TrimSpace(*in.YouTube.APIKey)
+		}
+		if in.YouTube.ClientID != nil {
+			y.ClientID = strings.TrimSpace(*in.YouTube.ClientID)
+		}
+		if in.YouTube.ClientSecret != nil {
+			y.ClientSecret = strings.TrimSpace(*in.YouTube.ClientSecret)
+		}
+		if in.YouTube.Region != nil {
+			y.Region = *in.YouTube.Region
+		}
+		if in.YouTube.Channels != nil {
+			y.Channels = *in.YouTube.Channels
+		}
+	}
+	if in.Pinned != nil || in.ShowAllApps != nil {
+		s.bus.Publish("data", map[string]any{"kind": "tiles"})
 	}
 	if err := config.Save(s.cfgPath, s.cfg); err != nil {
 		fail(w, 500, "save config: "+err.Error())
@@ -156,11 +187,12 @@ func (s *Server) handleTVInputs(w http.ResponseWriter, r *http.Request) {
 
 // Tile is what the Roku channel and web remote render in the rail.
 type Tile struct {
-	ID     string `json:"id"`
-	Label  string `json:"label"`
-	Kind   string `json:"kind"` // input | app
-	Action string `json:"action"`
-	Icon   string `json:"icon,omitempty"`
+	ID        string `json:"id"`
+	Label     string `json:"label"`
+	Kind      string `json:"kind"` // input | app | youtube
+	Action    string `json:"action"`
+	Icon      string `json:"icon,omitempty"`
+	ContentID string `json:"content_id,omitempty"`
 }
 
 // handleTVTiles returns inputs plus pinned apps (or every installed app).
@@ -188,8 +220,19 @@ func (s *Server) handleTVTiles(w http.ResponseWriter, r *http.Request) {
 			if a, ok := byID[p.ID]; ok && label == "" {
 				label = a.Name
 			}
-			tiles = append(tiles, Tile{ID: p.ID, Label: label, Kind: "app", Action: "/api/v1/tv/launch/" + p.ID, Icon: "/api/v1/tv/apps/" + p.ID + "/icon"})
+			action := "/api/v1/tv/launch/" + p.ID
+			if p.ContentID != "" {
+				q := url.Values{"contentID": {p.ContentID}, "contentId": {p.ContentID}}
+				if p.MediaType != "" {
+					q.Set("mediaType", p.MediaType)
+				}
+				action += "?" + q.Encode()
+			}
+			tiles = append(tiles, Tile{ID: p.ID, Label: label, Kind: "app", Action: action, Icon: "/api/v1/tv/apps/" + p.ID + "/icon", ContentID: p.ContentID})
 		}
+	}
+	if s.yt != nil && s.yt.Enabled() {
+		tiles = append(tiles, Tile{ID: "youtube-browse", Label: "YouTube Browse", Kind: "youtube", Action: "", Icon: "/api/v1/tv/apps/837/icon"})
 	}
 	out := map[string]any{"tiles": tiles}
 	if err != nil {

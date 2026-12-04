@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <component name="MainScene" extends="Scene">
   <interface>
-    <field id="launchArgs" type="assocarray" />
+    <field id="launchArgs" type="assocarray" onChange="onLaunchArgs" />
     <field id="inputArgs" type="assocarray" onChange="onInputArgs" />
     <field id="isScreensaver" type="boolean" value="false" />
   </interface>
   <script type="text/brightscript" uri="pkg:/source/NovaConfig.brs" />
   <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />
+  <script type="text/brightscript" uri="pkg:/components/MainOverlays.brs" />
   <children>
     <Rectangle id="bg" width="1920" height="1080" color="#0B1A33" />
     <Rectangle id="bgTop" width="1920" height="540" color="#0F2447" />
@@ -20,26 +21,75 @@
     <!-- Center: todos -->
     <Label id="listName" translation="[500, 48]" width="760" color="#E6EEFF" text="Todos" font="font:MediumBoldSystemFont" />
     <Label id="listCount" translation="[500, 104]" width="900" color="#8FA6CC" text="" font="font:SmallestSystemFont" />
-    <Label id="listTabs" translation="[1260, 62]" width="140" horizAlign="right" color="#8FA6CC" text="" font="font:SmallestSystemFont" />
-    <MarkupGrid id="todos" translation="[500, 150]" itemComponentName="TodoItem" itemSize="[900, 92]" itemSpacing="[0, 10]" numColumns="1" numRows="8" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
-    <Label id="empty" translation="[500, 400]" width="900" horizAlign="center" color="#8FA6CC" text="" visible="false" font="font:MediumSystemFont" />
-    <Label id="hint" translation="[500, 1000]" width="900" color="#5F76A3" text="OK toggle done   ·   * details   ·   play/pause next list   ·   replay refresh" font="font:SmallestSystemFont" />
+    <Label id="listTabs" translation="[1200, 62]" width="140" horizAlign="right" color="#8FA6CC" text="" font="font:SmallestSystemFont" />
+    <MarkupGrid id="todos" translation="[500, 150]" itemComponentName="TodoItem" itemSize="[840, 92]" itemSpacing="[0, 10]" numColumns="1" numRows="8" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+    <Label id="empty" translation="[500, 400]" width="840" horizAlign="center" color="#8FA6CC" text="" visible="false" font="font:MediumSystemFont" />
+    <Label id="hint" translation="[500, 1000]" width="840" color="#5F76A3" text="OK toggle done   ·   * details   ·   play/pause next list   ·   replay refresh" font="font:SmallestSystemFont" />
 
-    <!-- Right: clock + notes -->
-    <Label id="clock" translation="[1460, 30]" width="400" horizAlign="left" color="#E6EEFF" text="--:--" font="font:LargeBoldSystemFont" />
-    <Label id="ampm" translation="[1460, 160]" width="400" color="#8FA6CC" text="" font="font:MediumBoldSystemFont" />
-    <Label id="date" translation="[1460, 200]" width="400" wrap="true" color="#8FA6CC" text="" font="font:MediumSystemFont" />
-    <Rectangle id="notesPanel" translation="[1460, 290]" width="400" height="690" color="#152D5A" />
-    <Rectangle id="notesFocus" translation="[1460, 290]" width="400" height="690" color="#4C8DFF" visible="false" />
-    <Rectangle id="notesInner" translation="[1464, 294]" width="392" height="682" color="#152D5A" />
-    <Label id="notesTitle" translation="[1486, 308]" color="#4C8DFF" text="NOTES" font="font:MediumBoldSystemFont" />
-    <ScrollableText id="notes" translation="[1486, 350]" width="352" height="610" color="#E6EEFF" text="" font="font:MediumSystemFont" />
+    <!-- Right column (480 wide = 1/4 screen): clock, agent sidecard, notes -->
+    <Label id="clock" translation="[1380, 30]" width="480" horizAlign="left" color="#E6EEFF" text="--:--" font="font:LargeBoldSystemFont" />
+    <Label id="ampm" translation="[1700, 60]" width="160" horizAlign="right" color="#8FA6CC" text="" font="font:MediumBoldSystemFont" />
+    <Label id="date" translation="[1380, 150]" width="480" color="#8FA6CC" text="" font="font:SmallestSystemFont" />
+
+    <Group id="sideGroup" translation="[1380, 196]" visible="false">
+      <Rectangle id="sideFocus" translation="[-4, -4]" width="488" height="408" color="#4C8DFF" visible="false" />
+      <Rectangle id="sidePanel" width="480" height="400" color="#152D5A" />
+      <Rectangle id="sideBar" width="480" height="5" color="#4C8DFF" />
+      <Label id="sideTitle" translation="[22, 18]" width="110" color="#4C8DFF" text="AGENT" font="font:SmallestSystemFont" />
+      <Label id="sideAge" translation="[120, 18]" width="338" horizAlign="right" color="#5F76A3" text="" font="font:SmallestSystemFont" />
+      <Label id="sideHead" translation="[22, 46]" width="436" wrap="true" maxLines="2" color="#E6EEFF" text="" font="font:MediumBoldSystemFont" />
+      <ScrollableText id="sideBody" translation="[22, 120]" width="436" height="260" color="#E6EEFF" text="" font="font:SmallestSystemFont" />
+    </Group>
+
+    <Group id="notesGroup" translation="[1380, 620]">
+      <Rectangle id="notesFocus" translation="[-4, -4]" width="488" height="368" color="#4C8DFF" visible="false" />
+      <Rectangle id="notesPanel" width="480" height="360" color="#152D5A" />
+      <Label id="notesTitle" translation="[22, 16]" color="#4C8DFF" text="NOTES" font="font:SmallestSystemFont" />
+      <ScrollableText id="notes" translation="[22, 50]" width="436" height="290" color="#E6EEFF" text="" font="font:SmallestSystemFont" />
+    </Group>
 
     <Label id="status" translation="[60, 1010]" width="420" color="#5F76A3" text="" font="font:SmallestSystemFont" />
-    <Label id="toast" translation="[1460, 1000]" width="400" horizAlign="right" color="#4C8DFF" text="" font="font:SmallestSystemFont" />
+    <Label id="toast" translation="[1380, 1000]" width="480" horizAlign="right" color="#4C8DFF" text="" font="font:SmallestSystemFont" />
 
+    <!-- Notifications screen -->
+    <Group id="notifScreen" visible="false">
+      <Rectangle width="1920" height="1080" color="#0B1A33" opacity="0.92" />
+      <Label id="notifTitle" translation="[410, 70]" width="1100" color="#E6EEFF" text="Notifications" font="font:MediumBoldSystemFont" />
+      <Label id="notifSub" translation="[410, 126]" width="1100" color="#8FA6CC" text="" font="font:SmallestSystemFont" />
+      <MarkupGrid id="notifGrid" translation="[410, 180]" itemComponentName="NotifItem" itemSize="[1100, 110]" itemSpacing="[0, 10]" numColumns="1" numRows="7" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+      <Label id="notifEmpty" translation="[410, 480]" width="1100" horizAlign="center" color="#8FA6CC" text="No notifications yet." visible="false" font="font:MediumSystemFont" />
+      <Label id="notifHint" translation="[410, 1010]" width="1100" color="#5F76A3" text="OK mark read   ·   * mark all read   ·   replay clear all   ·   back close" font="font:SmallestSystemFont" />
+    </Group>
+
+    <!-- YouTube browse -->
+    <Group id="ytScreen" visible="false">
+      <Rectangle width="1920" height="1080" color="#0B1A33" />
+      <Rectangle width="1920" height="140" color="#0F2447" />
+      <Label id="ytTitle" translation="[90, 40]" width="500" color="#E6EEFF" text="YouTube" font="font:MediumBoldSystemFont" />
+      <Label id="ytTabs" translation="[90, 96]" width="1740" color="#8FA6CC" text="" font="font:SmallestSystemFont" />
+      <Label id="ytQuery" translation="[600, 44]" width="1230" horizAlign="right" color="#4C8DFF" text="" font="font:SmallestSystemFont" />
+      <MarkupGrid id="ytGrid" translation="[90, 170]" itemComponentName="VideoItem" itemSize="[420, 330]" itemSpacing="[20, 20]" numColumns="4" numRows="2" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+      <Label id="ytMsg" translation="[90, 480]" width="1740" horizAlign="center" color="#8FA6CC" text="" visible="false" font="font:MediumSystemFont" />
+      <Label id="ytHint" translation="[90, 1010]" width="1740" color="#5F76A3" text="OK open in YouTube   ·   play/pause next source   ·   * search   ·   back close" font="font:SmallestSystemFont" />
+    </Group>
+
+    <!-- Corner toasts (notifications) -->
+    <Group id="toasts" translation="[1380, 30]" />
+
+    <!-- Full-screen alert -->
+    <Group id="alertScreen" visible="false">
+      <Rectangle width="1920" height="1080" color="#061126" opacity="0.94" />
+      <Rectangle id="alertPanel" translation="[260, 240]" width="1400" height="600" color="#152D5A" />
+      <Rectangle id="alertBar" translation="[260, 240]" width="1400" height="14" color="#FF6B6B" />
+      <Label id="alertKicker" translation="[320, 290]" width="1280" color="#8FA6CC" text="ALERT" font="font:SmallestSystemFont" />
+      <Label id="alertTitle" translation="[320, 330]" width="1280" wrap="true" maxLines="2" color="#E6EEFF" text="" font="font:LargeBoldSystemFont" />
+      <Label id="alertBody" translation="[320, 500]" width="1280" wrap="true" maxLines="5" color="#E6EEFF" text="" font="font:MediumSystemFont" />
+      <Label id="alertHint" translation="[320, 780]" width="1280" color="#5F76A3" text="OK or Back to dismiss" font="font:SmallestSystemFont" />
+    </Group>
+
+    <Audio id="chime" />
     <Timer id="clockTimer" repeat="true" duration="1" />
-    <Timer id="refreshTimer" repeat="true" duration="15" />
+    <Timer id="refreshTimer" repeat="true" duration="60" />
     <Timer id="tilesTimer" repeat="true" duration="300" />
     <Timer id="toastTimer" repeat="false" duration="3" />
   </children>

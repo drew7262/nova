@@ -1,10 +1,9 @@
-// Package api serves the REST API, the embedded web UI and the Roku channel
-// package.
+// Package api serves the REST API, the MCP endpoint, the embedded web UI and
+// the Roku channel package.
 package api
 
 import (
 	"context"
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -21,12 +20,29 @@ import (
 	"nova/internal/config"
 	"nova/internal/ecp"
 	"nova/internal/rokuinstall"
+	"nova/internal/scripts"
 	"nova/internal/store"
+	"nova/internal/update"
 	"nova/internal/watchdog"
+	"nova/internal/youtube"
 )
 
 //go:embed web
 var webFS embed.FS
+
+// Options wires the server.
+type Options struct {
+	Config   config.Config
+	CfgPath  string
+	Log      *slog.Logger
+	Store    *store.Store
+	ECP      *ecp.Client
+	Watchdog *watchdog.Watchdog
+	Channel  func() ([]byte, error)
+	Version  string
+	Updater  *update.Updater
+	YouTube  *youtube.Client
+}
 
 // Server wires everything together.
 type Server struct {
@@ -37,9 +53,13 @@ type Server struct {
 	ecp       *ecp.Client
 	wd        *watchdog.Watchdog
 	installer *rokuinstall.Installer
-	channel   func() ([]byte, error) // builds the channel zip
+	channel   func() ([]byte, error)
 	started   time.Time
 	version   string
+	bus       *Bus
+	engine    *scripts.Engine
+	upd       *update.Updater
+	yt        *youtube.Client
 
 	appsMu    sync.Mutex
 	appsCache []ecp.App
@@ -49,12 +69,45 @@ type Server struct {
 	lastChannel   []map[string]any
 }
 
-func New(cfg config.Config, cfgPath string, log *slog.Logger, st *store.Store, ec *ecp.Client, wd *watchdog.Watchdog, channel func() ([]byte, error), version string) *Server {
-	return &Server{
-		cfg: cfg, cfgPath: cfgPath, log: log, store: st, ecp: ec, wd: wd,
-		installer: rokuinstall.New(cfg.TV.IP, cfg.TV.DevUser, cfg.TV.DevPassword),
-		channel:   channel, started: time.Now(), version: version,
+func New(o Options) *Server {
+	s := &Server{
+		cfg: o.Config, cfgPath: o.CfgPath, log: o.Log, store: o.Store, ecp: o.ECP, wd: o.Watchdog,
+		installer: rokuinstall.New(o.Config.TV.IP, o.Config.TV.DevUser, o.Config.TV.DevPassword),
+		channel:   o.Channel, started: time.Now(), version: o.Version,
+		bus: NewBus(), upd: o.Updater, yt: o.YouTube,
 	}
+	s.engine = scripts.New(s, o.Store, o.Log, scripts.Options{
+		DefaultTimeout: time.Duration(o.Config.Scripts.DefaultTimeoutS) * time.Second,
+		MaxTimeout:     time.Duration(o.Config.Scripts.MaxTimeoutS) * time.Second,
+	})
+	return s
+}
+
+// Engine exposes the script engine (for the scheduler goroutine).
+func (s *Server) Engine() *scripts.Engine { return s.engine }
+
+// Bus exposes the event bus.
+func (s *Server) EventBus() *Bus { return s.bus }
+
+// Config returns the live config (handlers may have patched it).
+func (s *Server) Config() config.Config { return s.cfg }
+
+// InstallChannel pushes the embedded channel to the TV (used after updates).
+func (s *Server) InstallChannel(ctx context.Context) (*rokuinstall.Result, error) {
+	if s.cfg.TV.DevPassword == "" {
+		return nil, errors.New("dev_password not set")
+	}
+	zip, err := s.channel()
+	if err != nil {
+		return nil, err
+	}
+	s.wd.Suppress(20 * time.Second)
+	res, err := s.installer.Install(ctx, zip)
+	if err == nil && res.OK {
+		time.Sleep(1500 * time.Millisecond)
+		_ = s.ecp.LaunchDev(ctx)
+	}
+	return res, err
 }
 
 // ---- helpers ----
@@ -82,13 +135,11 @@ func failErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrNotFound):
 		fail(w, 404, "not found")
 	case errors.As(err, &ecpErr):
-		status := 502
 		if ecpErr.Limited() {
-			status = 403
-			fail(w, status, "TV refused: ECP is in Limited mode. On the TV: Settings > System > Advanced system settings > Control by mobile apps > Network access > Default.")
+			fail(w, 403, "TV refused: ECP is in Limited mode. On the TV: Settings > System > Advanced system settings > Control by mobile apps > Network access > Default.")
 			return
 		}
-		fail(w, status, err.Error())
+		fail(w, 502, err.Error())
 	default:
 		var ne net.Error
 		if errors.As(err, &ne) {
@@ -130,34 +181,12 @@ func (s *Server) ctx(r *http.Request) (context.Context, context.CancelFunc) {
 
 // ---- middleware ----
 
-func (s *Server) auth(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.cfg.APIToken == "" || r.Method == http.MethodOptions {
-			next.ServeHTTP(w, r)
-			return
-		}
-		tok := ""
-		if h := r.Header.Get("Authorization"); strings.HasPrefix(strings.ToLower(h), "bearer ") {
-			tok = strings.TrimSpace(h[7:])
-		} else if t := r.URL.Query().Get("token"); t != "" {
-			tok = t
-		} else if t := r.Header.Get("X-Api-Token"); t != "" {
-			tok = t
-		}
-		if subtle.ConstantTimeCompare([]byte(tok), []byte(s.cfg.APIToken)) != 1 {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="nova"`)
-			fail(w, 401, "missing or invalid bearer token")
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
 func cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Api-Token")
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Api-Token, Mcp-Session-Id, MCP-Protocol-Version")
+		w.Header().Set("Access-Control-Expose-Headers", "Mcp-Session-Id")
 		w.Header().Set("Access-Control-Max-Age", "86400")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(204)
@@ -167,13 +196,30 @@ func cors(next http.Handler) http.Handler {
 	})
 }
 
+var dataPaths = []string{"/api/v1/lists", "/api/v1/items", "/api/v1/notes", "/api/v1/quicktext"}
+
+// logReq logs API calls and publishes a "data" event after any successful
+// mutation of todos/notes so the TV and other clients refresh.
 func (s *Server) logReq(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rw := &statusWriter{ResponseWriter: w, status: 200}
 		next.ServeHTTP(rw, r)
-		if strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasSuffix(r.URL.Path, "/watchdog") && !strings.HasSuffix(r.URL.Path, "/tv/active") {
-			s.log.Debug("http", "m", r.Method, "p", r.URL.Path, "s", rw.status, "ms", time.Since(start).Milliseconds(), "from", r.RemoteAddr)
+		p := r.URL.Path
+		if strings.HasPrefix(p, "/api/") && !strings.HasSuffix(p, "/watchdog") && !strings.HasSuffix(p, "/tv/active") && !strings.HasPrefix(p, "/api/v1/events") {
+			s.log.Debug("http", "m", r.Method, "p", p, "s", rw.status, "ms", time.Since(start).Milliseconds(), "from", r.RemoteAddr)
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodOptions && rw.status < 300 {
+			for _, dp := range dataPaths {
+				if strings.HasPrefix(p, dp) {
+					kind := "todos"
+					if strings.Contains(dp, "note") || strings.Contains(dp, "quick") {
+						kind = "notes"
+					}
+					s.bus.Publish("data", map[string]any{"kind": kind, "path": p})
+					break
+				}
+			}
 		}
 	})
 }
@@ -184,6 +230,13 @@ type statusWriter struct {
 }
 
 func (w *statusWriter) WriteHeader(c int) { w.status = c; w.ResponseWriter.WriteHeader(c) }
+
+// Flush lets SSE work through the status wrapper.
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
 
 // ---- routes ----
 
@@ -196,6 +249,19 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/v1/theme", s.handleTheme)
 	api.HandleFunc("GET /api/v1/config", s.handleGetConfig)
 	api.HandleFunc("PATCH /api/v1/config", s.handlePatchConfig)
+	api.HandleFunc("GET /api/v1/events", s.handleEvents)
+	api.HandleFunc("GET /api/v1/events/stream", s.handleEventStream)
+
+	// auth
+	api.HandleFunc("GET /api/v1/auth/me", s.handleMe)
+	api.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
+	api.HandleFunc("GET /api/v1/auth/tokens", s.handleTokens)
+	api.HandleFunc("POST /api/v1/auth/tokens", s.handleCreateToken)
+	api.HandleFunc("DELETE /api/v1/auth/tokens/{id}", s.handleDeleteToken)
+	api.HandleFunc("GET /api/v1/auth/users", s.handleUsers)
+	api.HandleFunc("POST /api/v1/auth/users", s.handleCreateUser)
+	api.HandleFunc("PATCH /api/v1/auth/users/{id}", s.handleUpdateUser)
+	api.HandleFunc("DELETE /api/v1/auth/users/{id}", s.handleDeleteUser)
 
 	// todos
 	api.HandleFunc("GET /api/v1/lists", s.handleLists)
@@ -228,6 +294,36 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/v1/quicktext", s.handleGetQuickText)
 	api.HandleFunc("PUT /api/v1/quicktext", s.handlePutQuickText)
 
+	// notifications, alerts, sidecard
+	api.HandleFunc("POST /api/v1/notifications", s.handleCreateNotification("notification"))
+	api.HandleFunc("POST /api/v1/tv/alert", s.handleCreateNotification("alert"))
+	api.HandleFunc("GET /api/v1/notifications", s.handleNotifications)
+	api.HandleFunc("POST /api/v1/notifications/read-all", s.handleNotificationsReadAll)
+	api.HandleFunc("DELETE /api/v1/notifications", s.handleClearNotifications)
+	api.HandleFunc("GET /api/v1/notifications/{id}", s.handleGetNotification)
+	api.HandleFunc("POST /api/v1/notifications/{id}/read", s.handleNotificationRead(true))
+	api.HandleFunc("POST /api/v1/notifications/{id}/unread", s.handleNotificationRead(false))
+	api.HandleFunc("POST /api/v1/notifications/{id}/dismiss", s.handleNotificationDismiss)
+	api.HandleFunc("DELETE /api/v1/notifications/{id}", s.handleDeleteNotification)
+	api.HandleFunc("GET /api/v1/sidecard", s.handleGetSidecard)
+	api.HandleFunc("PUT /api/v1/sidecard", s.handlePutSidecard)
+	api.HandleFunc("DELETE /api/v1/sidecard", s.handleClearSidecard)
+	api.HandleFunc("POST /api/v1/sidecard/entries", s.handleAddSidecardEntry)
+	api.HandleFunc("DELETE /api/v1/sidecard/entries/{id}", s.handleDeleteSidecardEntry)
+
+	// scripts & schedules
+	api.HandleFunc("GET /api/v1/scripts", s.handleScripts)
+	api.HandleFunc("POST /api/v1/scripts", s.handleSaveScript)
+	api.HandleFunc("POST /api/v1/scripts/run", s.handleRunScript)
+	api.HandleFunc("GET /api/v1/scripts/{id}", s.handleGetScript)
+	api.HandleFunc("PATCH /api/v1/scripts/{id}", s.handleUpdateScript)
+	api.HandleFunc("DELETE /api/v1/scripts/{id}", s.handleDeleteScript)
+	api.HandleFunc("POST /api/v1/scripts/{id}/run", s.handleRunSavedScript)
+	api.HandleFunc("GET /api/v1/schedules", s.handleSchedules)
+	api.HandleFunc("POST /api/v1/schedules", s.handleCreateSchedule)
+	api.HandleFunc("PATCH /api/v1/schedules/{id}", s.handlePatchSchedule)
+	api.HandleFunc("DELETE /api/v1/schedules/{id}", s.handleDeleteSchedule)
+
 	// tv
 	api.HandleFunc("GET /api/v1/tv/info", s.handleTVInfo)
 	api.HandleFunc("GET /api/v1/tv/apps", s.handleTVApps)
@@ -255,6 +351,25 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("POST /api/v1/tv/uninstall", s.handleTVUninstall)
 	api.HandleFunc("GET /api/v1/tv/screenshot", s.handleTVScreenshot)
 
+	// youtube
+	api.HandleFunc("GET /api/v1/youtube/status", s.handleYTStatus)
+	api.HandleFunc("GET /api/v1/youtube/search", s.handleYTSearch)
+	api.HandleFunc("GET /api/v1/youtube/popular", s.handleYTPopular)
+	api.HandleFunc("GET /api/v1/youtube/channel/{id}", s.handleYTChannel)
+	api.HandleFunc("GET /api/v1/youtube/subscriptions", s.handleYTSubscriptions)
+	api.HandleFunc("GET /api/v1/youtube/feed", s.handleYTFeed)
+	api.HandleFunc("GET /api/v1/youtube/liked", s.handleYTLiked)
+	api.HandleFunc("POST /api/v1/youtube/auth/start", s.handleYTAuthStart)
+	api.HandleFunc("GET /api/v1/youtube/auth/poll", s.handleYTAuthPoll)
+	api.HandleFunc("DELETE /api/v1/youtube/auth", s.handleYTSignOut)
+
+	// update & service
+	api.HandleFunc("GET /api/v1/update", s.handleUpdateStatus)
+	api.HandleFunc("POST /api/v1/update/check", s.handleUpdateCheck)
+	api.HandleFunc("POST /api/v1/update/apply", s.handleUpdateApply)
+	api.HandleFunc("PATCH /api/v1/update", s.handlePatchUpdate)
+	api.HandleFunc("GET /api/v1/service", s.handleServiceStatus)
+
 	// channel diagnostics
 	api.HandleFunc("POST /api/v1/channel/log", s.handleChannelLog)
 	api.HandleFunc("GET /api/v1/channel/log", s.handleChannelLogs)
@@ -262,6 +377,9 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "no such endpoint") })
 
 	mux.Handle("/api/v1/", s.auth(api))
+	mux.Handle("/mcp", s.auth(http.HandlerFunc(s.handleMCP)))
+	mux.Handle("/api/v1/mcp", s.auth(http.HandlerFunc(s.handleMCP)))
+	mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
 	mux.HandleFunc("GET /api/openapi.json", s.handleOpenAPI)
 	mux.HandleFunc("GET /api/v1/ping", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "name": "nova", "version": s.version, "auth": s.cfg.APIToken != ""})
@@ -270,8 +388,7 @@ func (s *Server) Handler() http.Handler {
 
 	// Static web UI.
 	sub, _ := fs.Sub(webFS, "web")
-	fileServer := http.FileServer(http.FS(sub))
-	mux.Handle("/", fileServer)
+	mux.Handle("/", http.FileServer(http.FS(sub)))
 
 	return s.logReq(cors(mux))
 }

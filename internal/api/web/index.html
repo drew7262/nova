@@ -10,7 +10,7 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="ring"></span> Nova</div>
+  <div class="brand"><span class="ring"></span> Nova <span id="who" class="who"></span></div>
   <div id="tvstate" class="tvstate">…</div>
 </header>
 
@@ -19,11 +19,14 @@
 <nav class="tabs">
   <button data-tab="todos" class="active">Todos</button>
   <button data-tab="notes">Notes</button>
+  <button data-tab="agent">Agent<span id="unreadbadge" class="badge" hidden></span></button>
+  <button data-tab="scripts">Scripts</button>
   <button data-tab="remote">Remote</button>
   <button data-tab="setup">Setup</button>
 </nav>
 
 <div id="toast" class="toast"></div>
+<div id="livetoasts" class="livetoasts"></div>
 
 <!-- Templates -->
 <template id="t-todos">
@@ -56,6 +59,71 @@
       <div class="row"><label><input type="checkbox" id="notepinned"> pin to TV</label><button class="primary" type="submit">Add note</button></div>
     </form>
     <div id="notes" class="notes"></div>
+  </section>
+</template>
+
+<template id="t-agent">
+  <section class="pane">
+    <h2>Sidecard <span class="muted small">(right panel on the TV)</span></h2>
+    <form id="sideform" class="card">
+      <input name="headline" placeholder="Headline">
+      <textarea name="body" rows="2" placeholder="Body"></textarea>
+      <textarea name="bullets" rows="3" placeholder="Bullets, one per line"></textarea>
+      <textarea name="rows" rows="3" placeholder="Key: value rows, one per line"></textarea>
+      <div class="row"><input name="timestamp" placeholder="Timestamp label (e.g. 7:05 AM)" style="flex:1"><input name="accent" placeholder="#4C8DFF" style="width:8em"></div>
+      <div class="row"><button class="primary" type="submit">Save to TV</button><button type="button" id="sideclear" class="danger">Clear sidecard</button><span id="sidemeta" class="small muted"></span></div>
+    </form>
+    <form id="entryform" class="card">
+      <div class="row"><input name="title" placeholder="Feed entry title" style="flex:1"><input name="accent" placeholder="#hex" style="width:7em"></div>
+      <input name="body" placeholder="Entry body">
+      <div class="row"><button class="primary" type="submit">Append entry</button></div>
+    </form>
+    <div id="entries" class="notes"></div>
+
+    <h2>Notifications <span id="notifcount" class="muted small"></span></h2>
+    <form id="notifform" class="card">
+      <div class="row"><input name="title" placeholder="Title" required style="flex:1"><select name="level"><option value="info">info</option><option value="warn">warn</option><option value="urgent">urgent</option></select></div>
+      <input name="body" placeholder="Body">
+      <div class="row small">
+        <label><input type="checkbox" name="fullscreen"> full screen</label>
+        <label><input type="checkbox" name="sound"> sound</label>
+        <label><input type="checkbox" name="interrupt"> interrupt (TV on, bring Nova forward)</label>
+        <label>seconds <input type="number" name="duration_s" value="10" min="1" style="width:5em"></label>
+        <button class="primary" type="submit">Send to TV</button>
+      </div>
+    </form>
+    <div class="row small">
+      <button id="readall" class="link">mark all read</button>
+      <button id="clearnotifs" class="link danger">clear history</button>
+      <label><input type="checkbox" id="onlyunread"> unread only</label>
+    </div>
+    <div id="notifs" class="notes"></div>
+  </section>
+</template>
+
+<template id="t-scripts">
+  <section class="pane">
+    <h2>Run JavaScript on the server <span class="muted small">(sandboxed: tv.*, todos.*, notes.*, sidecard.*, schedule.*)</span></h2>
+    <div class="card">
+      <textarea id="src" rows="10" class="mono" spellcheck="false" placeholder="const open = todos.items({done:false});
+tv.notify('Open todos', open.length + ' left');
+open.length"></textarea>
+      <div class="row"><button id="run" class="primary">Run</button><input id="scriptname" placeholder="Name to save as" style="flex:1"><button id="savescript">Save</button><span id="runstate" class="small muted"></span></div>
+      <pre id="out" class="out" hidden></pre>
+    </div>
+    <h2>Saved scripts</h2>
+    <div id="scriptlist" class="notes"></div>
+    <h2>Schedules</h2>
+    <form id="schedform" class="card">
+      <div class="row">
+        <select name="kind"><option value="every">every</option><option value="at">once at</option><option value="daily">daily at</option></select>
+        <input name="when" placeholder="30m · 2h · 07:00 · 2026-12-05T18:00" style="flex:1">
+        <select name="script_id" id="schedscript"></select>
+      </div>
+      <input name="label" placeholder="Label (optional)">
+      <div class="row"><button class="primary" type="submit">Add schedule</button></div>
+    </form>
+    <div id="schedlist" class="notes"></div>
   </section>
 </template>
 
@@ -94,6 +162,7 @@
       <button data-key="Fwd">▶▶</button>
     </div>
     <form id="typeform" class="addrow"><input id="typetext" placeholder="Type text on the TV…"><button class="primary">Send</button></form>
+    <form id="ytform" class="addrow"><input id="yturl" placeholder="YouTube URL or video id → play on TV"><button class="primary">Play</button></form>
   </section>
 </template>
 
@@ -101,6 +170,7 @@
   <section class="pane">
     <h2>TV</h2>
     <div id="tvinfo" class="card mono small">loading…</div>
+    <div class="admin">
     <h2>Channel</h2>
     <div class="card">
       <p class="small muted">Sideloads the embedded Nova channel to the TV (developer mode must be on). Dev password: <span id="pwstate"></span></p>
@@ -124,17 +194,56 @@
       </div>
       <div id="wdstate" class="small muted mono"></div>
     </div>
-    <h2>Pinned apps</h2>
+    <h2>Tiles</h2>
     <div class="card">
       <p class="small muted">Tick the apps that show as tiles on the dashboard.</p>
       <div id="pinlist" class="pins"></div>
+      <p class="small muted">Deep-link tiles, one per line: <code>appId | Label | contentID | mediaType</code> (e.g. <code>837 | Lo-fi radio | jfKfPfyJRdk | video</code>, Hulu 2285, Netflix 12, Disney+ 291097).</p>
+      <textarea id="deeplinks" rows="3" class="mono" spellcheck="false"></textarea>
       <div class="row"><label><input type="checkbox" id="showall"> show every installed app instead</label><button id="savepins" class="primary">Save</button></div>
+    </div>
+    <h2>YouTube</h2>
+    <div class="card">
+      <p class="small muted">Browse screen on the TV (search, popular, your subscriptions). Needs a YouTube Data API v3 key; sign-in needs an OAuth client of type "TV and Limited Input devices". Videos open in the real YouTube app.</p>
+      <div class="row"><input id="ytkey" type="password" placeholder="API key" style="flex:1"><input id="ytregion" placeholder="US" style="width:5em"></div>
+      <div class="row"><input id="ytcid" placeholder="OAuth client id" style="flex:1"><input id="ytsecret" type="password" placeholder="client secret" style="flex:1"></div>
+      <textarea id="ytchannels" rows="2" class="mono" spellcheck="false" placeholder="Channels on the browse screen without sign-in, one per line: UCxxxx | Label"></textarea>
+      <div class="row"><button id="ytsave" class="primary">Save</button><button id="ytsignin">Sign in with Google</button><button id="ytsignout" class="danger">Sign out</button><span id="ytstate" class="small muted"></span></div>
+      <div id="ytcode" class="small" hidden></div>
+    </div>
+    <h2>Access</h2>
+    <div class="card">
+      <p class="small muted">Roles: <b>admin</b> can do everything; <b>agent</b> can read/write todos, notes, notifications, the sidecard and control the TV, but not change config, users, tokens, the channel or updates.</p>
+      <h3>Users (web sign-in)</h3>
+      <div id="users" class="small"></div>
+      <form id="userform" class="row"><input name="username" placeholder="username" required style="flex:1"><input name="password" type="password" placeholder="password (4+)" required style="flex:1"><select name="role"><option value="agent">agent</option><option value="admin">admin</option></select><button class="primary">Add user</button></form>
+      <h3>API tokens</h3>
+      <div id="tokens" class="small"></div>
+      <form id="tokform" class="row"><input name="name" placeholder="token name (e.g. meta-muse)" required style="flex:1"><select name="role"><option value="agent">agent</option><option value="admin">admin</option></select><button class="primary">Create token</button></form>
+      <div id="newtoken" class="small" hidden></div>
+    </div>
+    <h2>Updates</h2>
+    <div class="card">
+      <div id="updstate" class="small mono"></div>
+      <div id="updnotes" class="small muted" hidden></div>
+      <div class="row">
+        <button id="updcheck">Check for updates</button>
+        <button id="updapply" class="primary" hidden>Update now</button>
+        <label><input type="checkbox" id="updauto"> auto-update</label>
+        <label>quiet hours <input id="updquiet" placeholder="18:00-23:30" style="width:9em"></label>
+        <button id="updsave">Save</button>
+      </div>
+      <div class="row"><input id="updrepo" placeholder="GitHub repo (owner/name)" style="flex:1"><input id="updtoken" type="password" placeholder="read-only token (private repo)" style="flex:1"><button id="updrepo_save">Save repo</button></div>
+      <div id="svcstate" class="small muted mono"></div>
+    </div>
     </div>
     <h2>API</h2>
     <div class="card small">
       <p>Base URL: <code id="baseurl"></code></p>
-      <p>Spec: <a href="/api/openapi.json">/api/openapi.json</a></p>
-      <p>Token: <code id="tokshow">••••••••</code> <button id="tokchange" class="link">change</button> <button id="tokreveal" class="link">reveal</button></p>
+      <p>MCP (Streamable HTTP): <code id="mcpurl"></code> with the same bearer token</p>
+      <p>Spec: <a href="/api/openapi.json">/api/openapi.json</a> · <a href="/login.html">sign-in page</a></p>
+      <p class="admin">Master token: <code id="tokshow">••••••••</code> <button id="tokchange" class="link">change</button> <button id="tokreveal" class="link">reveal</button></p>
+      <p><button id="logout" class="link">sign out of this browser</button></p>
     </div>
   </section>
 </template>

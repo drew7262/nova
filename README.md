@@ -52,8 +52,13 @@ through the PC server (`POST /api/v1/tv/...`), which is on the LAN and allowed.
    go to **Setup → Install / update on TV**. The channel is uploaded via the
    Roku dev installer and launched. From now on the watchdog keeps it as the
    effective home screen.
-5. Run at boot: Task Scheduler → Create Task → "Run whether user is logged on
-   or not", trigger *At startup*, action `C:\Nova\nova.exe`. Or NSSM/WinSW.
+5. Run at boot as a Windows service (recovery = restart on failure):
+
+   ```powershell
+   C:\Nova\nova.exe service install     # then: service start|stop|status|uninstall
+   ```
+
+   The service runs with `nova.json`, `nova.db` and `logs\` next to the exe.
 
 Logs: console plus `logs\nova.log` (5 MB × 5 rolling). Data: `nova.db` (SQLite).
 
@@ -71,9 +76,80 @@ Logs: console plus `logs\nova.log` (5 MB × 5 rolling). Data: `nova.db` (SQLite)
 - Screensaver: the channel registers as one (Settings → Theme → Screensaver →
   Nova Dashboard).
 
+- Right column: agent **sidecard** (headline, bullets, key/value rows, feed
+  with "updated N min ago") above the notes panel; `*` on it clears it.
+- **Notifications** tile: history with read/unread; `*` marks all read.
+- **Scripts** tile: runs a saved server-side script.
+- **YouTube Browse** tile (when a YouTube API key is set): popular, your
+  subscriptions/liked (after Google sign-in), configured channels, `*` to
+  search. OK deep-links into the real YouTube app; nothing is streamed by Nova.
+- Toasts pop up in the top-right corner (Back dismisses); urgent alerts take
+  the whole screen, and with `interrupt` the TV is powered on and switched to
+  the dashboard first, even from an HDMI input.
+
 **Web UI** (`http://<server>:8787/`): Todos (quick-add syntax `#tag !high
-@tomorrow`), Notes & quick text, Remote (inputs, apps, volume, d-pad, type
-text), Setup (install channel, screenshot, watchdog, pinned apps, token).
+@tomorrow`), Notes & quick text, Agent (sidecard editor, send/see
+notifications, live toasts), Scripts (editor, saved scripts, schedules),
+Remote (inputs, apps, volume, d-pad, type text, play a YouTube URL), Setup
+(install channel, screenshot, watchdog, tiles and deep links, YouTube keys and
+sign-in, users and tokens, updates, service). Sign in at `/login.html` with
+a username/password or paste a token.
+
+## Access control
+
+Two roles. **admin**: everything (the master `api_token` in `nova.json` is
+admin). **agent**: todos, notes, notifications, sidecard, TV control, scripts,
+events; `403` on config, users/tokens, channel install, watchdog settings,
+updates. Create agent credentials in Setup → Access, or:
+
+```powershell
+nova.exe token add meta-muse agent      # prints the bearer token once
+nova.exe user add drew admin            # prompts for a password (web sign-in)
+```
+
+Agent-facing docs with curl examples: [docs/agent.md](docs/agent.md).
+
+## MCP
+
+`POST http://<server>:8787/mcp` (Streamable HTTP, JSON-RPC 2.0) with the same
+bearer token exposes todos, notes, notifications, sidecard, TV control and
+scripts as typed tools (`tools/list`). Claude Desktop / any MCP client: add an
+HTTP server with that URL and an `Authorization: Bearer ...` header.
+
+## Scripts
+
+`POST /api/v1/scripts/run {"source": "..."}` runs JavaScript (goja) in a
+sandbox with a 10 s default timeout (max 120 s) and no filesystem, network,
+shell or process access. Available: `tv.alert() tv.notify() tv.launch(appId,
+contentId, mediaType) tv.input() tv.volume() tv.power() tv.key() tv.status()`,
+`todos.*`, `notes.*`, `notifications.*`, `sidecard.*`, `schedule.at(when,
+script)`, `schedule.every("30m" | "day@07:00", script)`, `console.log`,
+`sleep(ms)`. Saved scripts (`POST /api/v1/scripts`) can be run from the web UI,
+the TV tile, MCP or a schedule (persisted in SQLite). The Roku side never runs
+dynamic code.
+
+## YouTube
+
+Setup → YouTube: paste a YouTube Data API v3 key (Google Cloud console) to get
+search/popular/channel tiles. For subscriptions and liked videos create an
+OAuth client of type *TV and Limited Input devices*, paste client id/secret,
+press *Sign in with Google* and enter the code. Videos are opened in the Roku
+YouTube app (`/tv/launch/837?contentID=<id>&mediaType=video`). Deep-link tiles
+for other apps go in Setup → Tiles (Hulu 2285, Netflix 12, Disney+ 291097).
+
+## Auto-update
+
+Tagging `v1.2.3` on GitHub runs `.github/workflows/release.yml`, which builds
+`nova.exe` (version baked in via ldflags) plus `SHA256SUMS` and publishes a
+Release. Nova checks `releases/latest` every 6 h and on *Check for updates*
+(Setup → Updates; set a read-only token there for a private repo). *Update
+now*: downloads `nova-new.exe`, verifies the SHA256, renames the running exe
+to `nova.old.exe`, swaps, restarts (as a service: exits with code 3 and lets
+service recovery restart it). If the new build does not come up healthy within
+30 s it is rolled back to the previous exe. After a successful update the
+embedded channel is pushed to the TV and a notification is shown. *Enable
+auto-update* applies updates automatically outside the quiet-hours window
+(default 18:00-23:30).
 
 ## API
 
@@ -92,6 +168,13 @@ Everything is under `/api/v1`, JSON, `Authorization: Bearer <api_token>`
 | GET | `/tv/apps`, `/tv/active`, `/tv/info`, `/tv/tiles` | state |
 | GET/PATCH | `/tv/watchdog` | watchdog status / enable / delay / pause |
 | POST | `/tv/install`, `/tv/uninstall`, GET `/tv/screenshot` | channel lifecycle |
+| POST/GET | `/notifications`, `/tv/alert` | toasts / full-screen alerts with history |
+| GET/PUT/DELETE | `/sidecard`, POST `/sidecard/entries` | agent panel on the TV |
+| GET | `/events?since&wait`, `/events/stream` | long-poll / SSE event feed |
+| POST | `/scripts/run`, `/scripts`, `/schedules` | sandboxed JS, saved scripts, schedules |
+| GET | `/youtube/search|popular|feed|liked` | YouTube browse data |
+| GET/POST | `/auth/login`, `/auth/tokens`, `/auth/users` | sessions, tokens, users |
+| GET/POST | `/update`, `/update/check`, `/update/apply` | self-update |
 
 Example:
 
@@ -116,13 +199,19 @@ current frame. `GET /api/v1/channel/log` lists diagnostics the channel posted.
 ## Layout
 
 ```
-cmd/nova            main: config, logging, HTTP server, watchdog
+cmd/nova            main: config, logging, HTTP server, watchdog, service/user/token subcommands
 internal/config     nova.json
 internal/ecp        ECP client (query/keypress/launch)
 internal/store      SQLite (modernc, pure Go)
-internal/api        REST handlers, OpenAPI, embedded web UI
+internal/api        REST handlers, auth, events, notifications, sidecard, MCP, OpenAPI, embedded web UI
+internal/scripts    goja sandbox + scheduler
+internal/update     GitHub release check, verified self-update with rollback
+internal/svc        Windows service wrapper
+internal/youtube    YouTube Data API client (key + device OAuth)
 internal/watchdog   home-screen watchdog
 internal/rokuinstall  dev-installer upload (HTTP digest)
 channel/            Roku channel: manifest, source/, components/, images/
-tools/              genimages (icons/splash), rokulog.py
+tools/              genimages (icons/splash/chime), rokulog.py
+docs/agent.md       what an AI agent can do with Nova, with curl examples
+.github/workflows   ci.yml (vet/test/build), release.yml (tag v* → Release with nova.exe + SHA256SUMS)
 ```

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/png"
@@ -71,4 +72,40 @@ func main() {
 	write(dir, "splash_hd.png", 1280, 720, true)
 	write(dir, "splash_sd.png", 720, 480, true)
 	write(dir, "tile_bg.png", 32, 32, false)
+	writeChime(filepath.Join(filepath.Dir(dir), "sounds", "chime.wav"))
+}
+
+// writeChime writes a short two-note PCM chime (16-bit mono, 22050 Hz).
+func writeChime(path string) {
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	const rate = 22050
+	notes := []struct {
+		freq float64
+		dur  float64
+	}{{880, 0.18}, {1174.66, 0.32}}
+	var samples []int16
+	for _, n := range notes {
+		count := int(n.dur * rate)
+		for i := 0; i < count; i++ {
+			t := float64(i) / rate
+			env := math.Min(1, float64(i)/(0.01*rate)) * math.Exp(-3*t/n.dur)
+			v := math.Sin(2*math.Pi*n.freq*t)*0.6 + math.Sin(2*math.Pi*n.freq*2*t)*0.15
+			samples = append(samples, int16(v*env*0.8*32767))
+		}
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+	dataLen := uint32(len(samples) * 2)
+	hdr := []any{
+		[]byte("RIFF"), uint32(36 + dataLen), []byte("WAVE"),
+		[]byte("fmt "), uint32(16), uint16(1), uint16(1), uint32(rate), uint32(rate * 2), uint16(2), uint16(16),
+		[]byte("data"), dataLen,
+	}
+	for _, h := range hdr {
+		binary.Write(f, binary.LittleEndian, h)
+	}
+	binary.Write(f, binary.LittleEndian, samples)
 }
