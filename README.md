@@ -109,6 +109,25 @@ nova.exe user add drew admin            # prompts for a password (web sign-in)
 
 Agent-facing docs with curl examples: [docs/agent.md](docs/agent.md).
 
+### First run and security
+
+- Everything except the login page, `/healthz`, `/api/v1/ping` and the static
+  files needs a token or a signed-in session. There is no default or empty
+  token: an empty `api_token` is replaced by a random one on start.
+- On an empty database Nova creates the web user `admin` with a random
+  password and prints it to the console **once** together with the admin API
+  token. The first web login forces a password change (8 characters minimum).
+- Optional TOTP 2FA per user (Setup → Access → Enable 2FA, any authenticator
+  app). Tokens are stored hashed and shown once; revoke them in Setup → Access.
+- Repeated failed logins or token guesses lock the client IP out for 15
+  minutes. Sessions expire after 7 idle days or 30 days.
+- The Roku channel carries its own agent-role token, never the admin token.
+  Devices on the LAN get nothing without a token unless
+  `security.allow_lan_unauthenticated` is set.
+- Publishing the port through a Cloudflare Tunnel (keep `listen` on loopback,
+  put Cloudflare Access in front, what to rotate and when):
+  [docs/security.md](docs/security.md).
+
 ## MCP
 
 `POST http://<server>:8787/mcp` (Streamable HTTP, JSON-RPC 2.0) with the same

@@ -50,6 +50,7 @@ type Client struct {
 	cfg  func() config.YouTube
 	save func(refreshToken string) error
 	http *http.Client
+	base string // API base, overridable in tests
 
 	mu        sync.Mutex
 	accessTok string
@@ -58,7 +59,7 @@ type Client struct {
 }
 
 func New(cfg func() config.YouTube, save func(string) error) *Client {
-	return &Client{cfg: cfg, save: save, http: &http.Client{Timeout: 15 * time.Second}}
+	return &Client{cfg: cfg, save: save, http: &http.Client{Timeout: 15 * time.Second}, base: "https://www.googleapis.com/youtube/v3/"}
 }
 
 type Status struct {
@@ -133,7 +134,7 @@ func (c *Client) accessToken(ctx context.Context) (string, error) {
 func (c *Client) get(ctx context.Context, endpoint string, q url.Values, oauth bool, out any) error {
 	cfg := c.cfg()
 	q.Set("maxResults", firstNonEmpty(q.Get("maxResults"), "25"))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://www.googleapis.com/youtube/v3/"+endpoint+"?"+q.Encode(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+endpoint+"?"+q.Encode(), nil)
 	if err != nil {
 		return err
 	}
