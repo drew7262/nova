@@ -42,6 +42,7 @@ type Options struct {
 	Version  string
 	Updater  *update.Updater
 	YouTube  *youtube.Client
+	Mirror   MirrorSource // nil: built from Config.Mirrors
 }
 
 // Server wires everything together.
@@ -60,6 +61,7 @@ type Server struct {
 	engine    *scripts.Engine
 	upd       *update.Updater
 	yt        *youtube.Client
+	mirror    MirrorSource
 
 	appsMu    sync.Mutex
 	appsCache []ecp.App
@@ -89,6 +91,7 @@ func New(o Options) *Server {
 		DefaultTimeout: time.Duration(o.Config.Scripts.DefaultTimeoutS) * time.Second,
 		MaxTimeout:     time.Duration(o.Config.Scripts.MaxTimeoutS) * time.Second,
 	})
+	s.initMirror(o.Mirror)
 	return s
 }
 
@@ -215,7 +218,7 @@ func (s *Server) logReq(next http.Handler) http.Handler {
 		rw := &statusWriter{ResponseWriter: w, status: 200}
 		next.ServeHTTP(rw, r)
 		p := r.URL.Path
-		if strings.HasPrefix(p, "/api/") && !strings.HasSuffix(p, "/watchdog") && !strings.HasSuffix(p, "/tv/active") && !strings.HasPrefix(p, "/api/v1/events") {
+		if strings.HasPrefix(p, "/api/") && !strings.HasSuffix(p, "/watchdog") && !strings.HasSuffix(p, "/tv/active") && !strings.HasPrefix(p, "/api/v1/events") && !strings.HasSuffix(p, "/frame.jpg") {
 			s.log.Debug("http", "m", r.Method, "p", p, "s", rw.status, "ms", time.Since(start).Milliseconds(), "from", r.RemoteAddr)
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodOptions && rw.status < 300 {
@@ -386,6 +389,15 @@ func (s *Server) Handler() http.Handler {
 	// channel diagnostics
 	api.HandleFunc("POST /api/v1/channel/log", s.handleChannelLog)
 	api.HandleFunc("GET /api/v1/channel/log", s.handleChannelLogs)
+
+	// plane mode: page mirrors + mode switch
+	api.HandleFunc("GET /api/v1/mirror/status", s.handleMirrorStatus)
+	api.HandleFunc("GET /api/v1/mirror/{name}/frame.jpg", s.handleMirrorFrame)
+	api.HandleFunc("HEAD /api/v1/mirror/{name}/frame.jpg", s.handleMirrorFrame)
+	api.HandleFunc("GET /api/v1/tv/mode", s.handleGetMode)
+	api.HandleFunc("POST /api/v1/tv/mode", s.handleSetMode)
+	api.HandleFunc("GET /api/v1/config/plane", s.handleGetPlaneConfig)
+	api.HandleFunc("PATCH /api/v1/config/plane", s.handlePatchPlaneConfig)
 
 	api.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "no such endpoint") })
 
