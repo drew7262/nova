@@ -799,7 +799,7 @@
       },
       "Mirror": {
         "type": "object",
-        "description": "A web page rendered server-side in headless Edge/Chromium and streamed to the TV as JPEG frames. Admin config only (no per-request URLs).",
+        "description": "A web page rendered server-side in headless Edge/Chromium. With ffmpeg it is encoded as an H.264 HLS stream (stream_fps, default 30) for the TV; JPEG frames are always available as the fallback. Admin config only (no per-request URLs).",
         "properties": {
           "name": {
             "type": "string"
@@ -809,7 +809,7 @@
           },
           "interval_sec": {
             "type": "number",
-            "default": 1.5
+            "default": 1
           },
           "quality": {
             "type": "integer",
@@ -817,6 +817,20 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "stream_fps": {
+            "type": "integer",
+            "default": 30,
+            "description": "H.264 output frame rate; 0 disables the stream"
+          },
+          "stream_width": {
+            "type": "integer",
+            "default": 1280,
+            "description": "Stream width (height follows 16:9)"
+          },
+          "stream_kbps": {
+            "type": "integer",
+            "default": 4000
           }
         }
       },
@@ -868,6 +882,23 @@
             "format": "date-time"
           },
           "browser": {
+            "type": "string"
+          },
+          "streaming": {
+            "type": "boolean",
+            "description": "HLS playlist available"
+          },
+          "stream_fps": {
+            "type": "integer"
+          },
+          "capture_fps": {
+            "type": "number",
+            "description": "Screencast frames per second the page produced"
+          },
+          "stream_error": {
+            "type": "string"
+          },
+          "ffmpeg": {
             "type": "string"
           }
         }
@@ -3960,6 +3991,17 @@
                         },
                         "error": {
                           "type": "string"
+                        },
+                        "stream": {
+                          "type": "string",
+                          "description": "Path of the HLS playlist when the H.264 stream is running"
+                        },
+                        "stream_fps": {
+                          "type": "integer"
+                        },
+                        "stream_error": {
+                          "type": "string",
+                          "description": "Why there is no stream (e.g. ffmpeg not found)"
                         }
                       }
                     },
@@ -4095,6 +4137,9 @@
                     "server_time": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "ffmpeg": {
+                      "type": "string"
                     }
                   }
                 }
@@ -4116,7 +4161,7 @@
         }
       ],
       "get": {
-        "summary": "Latest JPEG frame of a mirror (1920x1080)",
+        "summary": "Latest JPEG frame of a mirror (1920x1080; the stream size, e.g. 1280x720, while the H.264 stream runs)",
         "tags": [
           "mirror"
         ],
@@ -4217,6 +4262,13 @@
                     },
                     "sidecar": {
                       "$ref": "#/components/schemas/Sidecar"
+                    },
+                    "ffmpeg_path": {
+                      "type": "string"
+                    },
+                    "ffmpeg": {
+                      "type": "string",
+                      "readOnly": true
                     }
                   }
                 }
@@ -4255,6 +4307,13 @@
                   },
                   "sidecar": {
                     "$ref": "#/components/schemas/Sidecar"
+                  },
+                  "ffmpeg_path": {
+                    "type": "string"
+                  },
+                  "ffmpeg": {
+                    "type": "string",
+                    "readOnly": true
                   }
                 }
               }
@@ -4298,6 +4357,45 @@
           },
           "403": {
             "description": "agent role"
+          }
+        }
+      }
+    },
+    "/api/v1/mirror/{name}/hls/{file}": {
+      "parameters": [
+        {
+          "name": "name",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "file",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "stream.m3u8 or a seg_NNNNN.ts segment"
+        }
+      ],
+      "get": {
+        "summary": "Live H.264 HLS stream of a mirror (playlist and 1-second MPEG-TS segments)",
+        "tags": [
+          "mirror"
+        ],
+        "description": "Needs ffmpeg on the server. Bearer auth as everywhere (the Roku Video node sends it as an HttpHeader). `Cache-Control: no-store`.",
+        "responses": {
+          "200": {
+            "description": "playlist (application/vnd.apple.mpegurl) or segment (video/mp2t)"
+          },
+          "404": {
+            "description": "no such mirror or segment gone"
+          },
+          "503": {
+            "description": "stream not running (Retry-After: 3)"
           }
         }
       }

@@ -109,6 +109,7 @@ type Config struct {
 	// Plane mode: server-side page mirrors shown full screen on the TV.
 	Mirrors              []Mirror `json:"mirrors"`
 	BrowserPath          string   `json:"browser_path"`
+	FFmpegPath           string   `json:"ffmpeg_path"`
 	PlaneModeIdleMinutes int      `json:"plane_mode_idle_minutes"`
 	Sidecar              Sidecar  `json:"sidecar"`
 }
@@ -255,6 +256,11 @@ type Mirror struct {
 	IntervalSec float64 `json:"interval_sec"`
 	Quality     int     `json:"quality"`
 	Enabled     bool    `json:"enabled"`
+	// H.264 stream (needs ffmpeg): output frame rate, width (height follows
+	// 16:9) and bitrate. stream_fps 0 disables the stream for this mirror.
+	StreamFPS   int `json:"stream_fps"`
+	StreamWidth int `json:"stream_width"`
+	StreamKbps  int `json:"stream_kbps"`
 }
 
 // Sidecar is the geometry of the agent card drawn over the mirror in plane
@@ -269,7 +275,7 @@ type Sidecar struct {
 
 // DefaultMirrors is the plane-mode mirror set of a fresh install.
 func DefaultMirrors() []Mirror {
-	return []Mirror{{Name: "kauslive", URL: "https://kauslive.com", IntervalSec: 1.5, Quality: 75, Enabled: true}}
+	return []Mirror{{Name: "kauslive", URL: "https://kauslive.com", IntervalSec: 1, Quality: 75, Enabled: true, StreamFPS: 30, StreamWidth: 1280, StreamKbps: 4000}}
 }
 
 // DefaultSidecar sits bottom-right, above the map attribution.

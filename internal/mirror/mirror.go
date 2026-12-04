@@ -68,6 +68,12 @@ type Status struct {
 	Restarts    int       `json:"restarts"`
 	StartedAt   time.Time `json:"started_at"`
 	Browser     string    `json:"browser"`
+	// H.264 stream
+	Streaming   bool    `json:"streaming"` // playlist available
+	StreamFPS   int     `json:"stream_fps"`
+	CaptureFPS  float64 `json:"capture_fps"` // screencast frames per second from the page
+	StreamError string  `json:"stream_error,omitempty"`
+	FFmpeg      string  `json:"ffmpeg,omitempty"`
 }
 
 // Service runs every enabled mirror from the config.
@@ -75,28 +81,31 @@ type Service struct {
 	log     *slog.Logger
 	mu      sync.Mutex
 	browser string
+	ffmpeg  string
 	runs    map[string]*run
 	ctx     context.Context
 }
 
-// New prepares a service; Start launches the browsers.
-func New(log *slog.Logger, browserPath string, specs []config.Mirror) *Service {
+// New prepares a service; Start launches the browsers. ffmpegPath may be ""
+// (auto-detect); without ffmpeg there is no H.264 stream, only JPEG frames.
+func New(log *slog.Logger, browserPath, ffmpegPath string, specs []config.Mirror) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
 	s := &Service{log: log, runs: map[string]*run{}}
-	s.set(browserPath, specs)
+	s.set(browserPath, ffmpegPath, specs)
 	return s
 }
 
-func (s *Service) set(browserPath string, specs []config.Mirror) {
+func (s *Service) set(browserPath, ffmpegPath string, specs []config.Mirror) {
 	s.browser = FindBrowser(browserPath)
+	s.ffmpeg = FindFFmpeg(ffmpegPath)
 	for _, sp := range specs {
 		sp = Normalize(sp)
 		if sp.Name == "" {
 			continue
 		}
-		s.runs[sp.Name] = &run{spec: sp, log: s.log.With("mirror", sp.Name), browser: s.browser}
+		s.runs[sp.Name] = &run{spec: sp, log: s.log.With("mirror", sp.Name), browser: s.browser, ffmpeg: s.ffmpeg}
 	}
 }
 
@@ -121,14 +130,14 @@ func (s *Service) Stop() {
 
 // Reconfigure replaces the mirror set: changed or removed mirrors are
 // stopped, new ones started. Unchanged ones keep their browser.
-func (s *Service) Reconfigure(browserPath string, specs []config.Mirror) {
+func (s *Service) Reconfigure(browserPath, ffmpegPath string, specs []config.Mirror) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	old := s.runs
 	s.runs = map[string]*run{}
-	s.set(browserPath, specs)
+	s.set(browserPath, ffmpegPath, specs)
 	for name, r := range old {
-		if nr, ok := s.runs[name]; ok && nr.spec == r.spec && nr.browser == r.browser {
+		if nr, ok := s.runs[name]; ok && nr.spec == r.spec && nr.browser == r.browser && nr.ffmpeg == r.ffmpeg {
 			s.runs[name] = r // unchanged: keep running
 			continue
 		}
@@ -179,12 +188,49 @@ func (s *Service) Browser() string {
 	return s.browser
 }
 
+// FFmpeg is the encoder in use ("" when none was found: no H.264 stream).
+func (s *Service) FFmpeg() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ffmpeg
+}
+
+// StreamDir returns the HLS directory of a mirror when its stream is playable.
+func (s *Service) StreamDir(name string) (string, bool) {
+	s.mu.Lock()
+	r, ok := s.runs[name]
+	s.mu.Unlock()
+	if !ok {
+		return "", false
+	}
+	return r.streamDir()
+}
+
 // Normalize fills defaults into a mirror spec.
 func Normalize(m config.Mirror) config.Mirror {
 	m.Name = strings.ToLower(strings.TrimSpace(m.Name))
 	m.URL = strings.TrimSpace(m.URL)
 	if m.IntervalSec <= 0 {
-		m.IntervalSec = 1.5
+		m.IntervalSec = 1
+	}
+	if m.StreamFPS < 0 {
+		m.StreamFPS = 0
+	}
+	if m.StreamFPS > 60 {
+		m.StreamFPS = 60
+	}
+	if m.StreamWidth <= 0 {
+		m.StreamWidth = 1280
+	}
+	if m.StreamWidth < 640 {
+		m.StreamWidth = 640
+	}
+	if m.StreamWidth > Width {
+		m.StreamWidth = Width
+	}
+	m.StreamWidth -= m.StreamWidth % 16 // even dimensions for yuv420p, 16:9 keeps height even
+	if m.StreamKbps <= 0 {
+		m.StreamKbps = 4000
 	}
 	if m.IntervalSec < 0.5 {
 		m.IntervalSec = 0.5
@@ -249,6 +295,8 @@ type run struct {
 	spec    config.Mirror
 	log     *slog.Logger
 	browser string
+	ffmpeg  string
+	stream  *streamer // current session's streamer, nil when not streaming
 
 	mu       sync.Mutex
 	cancel   context.CancelFunc
@@ -315,13 +363,31 @@ func (r *run) frame() (Frame, bool) {
 func (r *run) status() Status {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return Status{
+	st := Status{
 		Name: r.spec.Name, URL: r.spec.URL, Enabled: r.spec.Enabled, Running: r.running,
 		Ready:       r.fr.Data != nil && time.Since(r.lastAt) < staleAfter,
 		IntervalSec: r.spec.IntervalSec, Quality: r.spec.Quality,
 		Frames: r.frames, Bytes: len(r.fr.Data), ETag: r.fr.ETag, LastFrameAt: r.fr.At,
 		LastError: r.lastErr, Restarts: r.restarts, StartedAt: r.started, Browser: r.browser,
+		StreamFPS: r.spec.StreamFPS, FFmpeg: r.ffmpeg,
 	}
+	if r.spec.StreamFPS > 0 && r.ffmpeg == "" {
+		st.StreamError = "ffmpeg not found: put ffmpeg.exe next to nova.exe or set ffmpeg_path"
+	}
+	if s := r.stream; s != nil {
+		st.CaptureFPS, _, st.StreamError, st.Streaming = s.status()
+	}
+	return st
+}
+
+func (r *run) streamDir() (string, bool) {
+	r.mu.Lock()
+	s := r.stream
+	r.mu.Unlock()
+	if s == nil || !s.playable() {
+		return "", false
+	}
+	return s.dir, true
 }
 
 func (r *run) setErr(err error) {
@@ -419,6 +485,20 @@ func (r *run) session(ctx context.Context) error {
 	if err := r.navigate(bctx); err != nil {
 		return err
 	}
+	var st *streamer
+	if r.spec.StreamFPS > 0 && r.ffmpeg != "" {
+		st = newStreamer(r, r.ffmpeg, filepath.Join(dataDir, "hls"))
+		st.start(bctx)
+		r.mu.Lock()
+		r.stream = st
+		r.mu.Unlock()
+		defer func() {
+			r.mu.Lock()
+			r.stream = nil
+			r.mu.Unlock()
+			st.stop()
+		}()
+	}
 
 	interval := time.Duration(r.spec.IntervalSec * float64(time.Second))
 	tick := time.NewTicker(interval)
@@ -439,6 +519,11 @@ func (r *run) session(ctx context.Context) error {
 			}
 			reload.Reset(untilNext(reloadAt))
 		case <-tick.C:
+			if st != nil && st.alive() {
+				// The screencast feeds the frame store; no separate capture.
+				lastOK = time.Now()
+				continue
+			}
 			cctx, cancel := context.WithTimeout(bctx, 10*time.Second)
 			data, err := chromedp.Run(cctx, jpeg(r.spec.Quality))
 			cancel()

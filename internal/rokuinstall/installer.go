@@ -200,13 +200,26 @@ func (in *Installer) newReq(ctx context.Context, method, path string, body []byt
 }
 
 // doDigest performs the request, answering a 401 digest challenge once.
+// The challenge is fetched with a bodiless request (as curl does): the TV
+// answers 401 and closes the connection without reading a multipart upload,
+// which otherwise surfaces as "connection forcibly closed" mid-write.
 func (in *Installer) doDigest(req *http.Request, body []byte, ctype string) (*http.Response, error) {
-	resp, err := in.HTTP.Do(req)
+	probe, err := in.newReq(req.Context(), req.Method, req.URL.RequestURI(), nil, ctype)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := in.HTTP.Do(probe)
 	if err != nil {
 		return nil, err
 	}
 	if resp.StatusCode != 401 {
-		return resp, nil
+		if body == nil {
+			return resp, nil
+		}
+		// No challenge: send the real request as is.
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		return in.HTTP.Do(req)
 	}
 	chal := resp.Header.Get("WWW-Authenticate")
 	io.Copy(io.Discard, resp.Body)

@@ -43,17 +43,22 @@ sub onModeInfo(info as Object)
     if info.sidecar <> invalid then m.plane.geometry = info.sidecar
     if planeHasMirror() then
         m.plane.framePath = info.mirror.frame
-        ms = 1500
+        stream = ""
+        if info.mirror.stream <> invalid then stream = info.mirror.stream
+        ms = 1000
         if info.mirror.interval_sec <> invalid then ms = Int(info.mirror.interval_sec * 1000)
         m.plane.intervalMs = ms
-        if m.planeMode and m.plane.framePath <> m.planeFramePath then
-            ' Mirror changed while on screen: restart the frame task.
+        key = m.plane.framePath + "|" + stream
+        m.plane.streamPath = stream
+        if m.planeMode and key <> m.planeFramePath then
+            ' Mirror or stream changed while on screen: restart the source.
             m.plane.active = false
             m.plane.active = true
         end if
-        m.planeFramePath = m.plane.framePath
+        m.planeFramePath = key
     else
         m.plane.framePath = ""
+        m.plane.streamPath = ""
     end if
     if m.top.isScreensaver then
         ' The screensaver instance shows the mirror when there is one; it never

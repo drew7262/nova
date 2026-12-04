@@ -6,6 +6,9 @@ sub run()
     etag = ""
     seq = 0
     fs = CreateObject("roFileSystem")
+    for each f in fs.Find("tmp:/", "^plane_.*\.jpg$")
+        fs.Delete("tmp:/" + f)
+    end for
     port = CreateObject("roMessagePort")
     while true
         url = m.top.serverUrl + m.top.path

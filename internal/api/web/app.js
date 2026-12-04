@@ -358,7 +358,7 @@ function paintMode(m) {
   if (!$('#modes') || !m) return;
   $$('#modes [data-mode]').forEach(b => b.classList.toggle('sel', b.dataset.mode === m.mode));
   const mi = m.mirror;
-  $('#modestate').textContent = mi ? `${mi.name}${mi.ready ? ' · live' : mi.running ? ' · starting' : ' · stopped'}${mi.error ? ' · ' + mi.error : ''}` : 'no mirror configured (Setup > Plane)';
+  $('#modestate').textContent = mi ? `${mi.name}${mi.ready ? ' · live' : mi.running ? ' · starting' : ' · stopped'}${mi.stream ? ` · ${mi.stream_fps} fps stream` : ' · JPEG frames'}${mi.error ? ' · ' + mi.error : ''}` : 'no mirror configured (Setup > Plane)';
 }
 
 // ---------- setup ----------
@@ -440,17 +440,18 @@ renderers.setup = async function renderSetup() {
   let plTimer;
   const paintPlane = async () => {
     const pc = await api('GET', '/api/v1/config/plane');
-    const m = pc.mirrors[0] || { name: 'kauslive', url: '', interval_sec: 1.5, quality: 75, enabled: false };
+    const m = pc.mirrors[0] || { name: 'kauslive', url: '', interval_sec: 1, quality: 75, enabled: false, stream_fps: 30, stream_width: 1280, stream_kbps: 4000 };
     $('#plurl').value = m.url; $('#plenabled').checked = !!m.enabled; $('#plinterval').value = m.interval_sec; $('#plquality').value = m.quality;
-    $('#plidle').value = pc.plane_mode_idle_minutes; $('#plbrowser').value = pc.browser_path || '';
+    $('#plfps').value = m.stream_fps; $('#plwidth').value = m.stream_width; $('#plkbps').value = m.stream_kbps;
+    $('#plidle').value = pc.plane_mode_idle_minutes; $('#plbrowser').value = pc.browser_path || ''; $('#plffmpeg').value = pc.ffmpeg_path || '';
     const sc = pc.sidecar; $('#scx').value = sc.x; $('#scy').value = sc.y; $('#scw').value = sc.w; $('#sch').value = sc.h; $('#scalpha').value = sc.alpha;
-    $('#plstate').textContent = 'browser: ' + (pc.browser || 'NOT FOUND (install Microsoft Edge or set a path)');
+    $('#plstate').textContent = 'browser: ' + (pc.browser || 'NOT FOUND (install Microsoft Edge or set a path)') + ' · ffmpeg: ' + (pc.ffmpeg || 'NOT FOUND (JPEG frames only; put ffmpeg.exe next to nova.exe)');
     const refresh = async () => {
       if (state.tab !== 'setup' || !document.body.contains($('#plpreview'))) { clearInterval(plTimer); return; }
       try {
         const st = await api('GET', '/api/v1/mirror/status', undefined, { quiet: true });
         const s = st.mirrors.find(x => x.name === m.name) || st.mirrors[0];
-        if (s) $('#plstate').textContent = `${s.name}: ${s.running ? (s.ready ? 'live' : 'starting') : s.enabled ? 'stopped' : 'disabled'} · ${s.frames} frames · ${(s.bytes / 1024).toFixed(0)} KB · restarts ${s.restarts}${s.last_error ? ' · ' + s.last_error : ''} · browser ${st.browser || 'not found'}`;
+        if (s) $('#plstate').textContent = `${s.name}: ${s.running ? (s.ready ? 'live' : 'starting') : s.enabled ? 'stopped' : 'disabled'} · ${s.frames} frames · ${(s.bytes / 1024).toFixed(0)} KB · restarts ${s.restarts}${s.last_error ? ' · ' + s.last_error : ''} · stream ${s.streaming ? `${s.stream_fps} fps H.264 (page repaints ${s.capture_fps.toFixed(0)}/s)` : s.stream_error ? 'OFF: ' + s.stream_error : s.stream_fps ? 'starting' : 'disabled'} · browser ${st.browser || 'not found'}`;
         const img = $('#plpreview');
         if (s && s.ready) {
           const r = await fetch(`/api/v1/mirror/${s.name}/frame.jpg`, { headers: state.token ? { Authorization: 'Bearer ' + state.token } : {} });
@@ -464,8 +465,9 @@ renderers.setup = async function renderSetup() {
   };
   $('#plsave').onclick = async () => {
     const body = {
-      mirrors: [{ name: 'kauslive', url: $('#plurl').value.trim(), interval_sec: +$('#plinterval').value, quality: +$('#plquality').value, enabled: $('#plenabled').checked }],
-      plane_mode_idle_minutes: +$('#plidle').value, browser_path: $('#plbrowser').value.trim(),
+      mirrors: [{ name: 'kauslive', url: $('#plurl').value.trim(), interval_sec: +$('#plinterval').value, quality: +$('#plquality').value, enabled: $('#plenabled').checked,
+        stream_fps: +$('#plfps').value, stream_width: +$('#plwidth').value, stream_kbps: +$('#plkbps').value }],
+      plane_mode_idle_minutes: +$('#plidle').value, browser_path: $('#plbrowser').value.trim(), ffmpeg_path: $('#plffmpeg').value.trim(),
       sidecar: { x: +$('#scx').value, y: +$('#scy').value, w: +$('#scw').value, h: +$('#sch').value, alpha: +$('#scalpha').value },
     };
     if (!body.mirrors[0].url) body.mirrors = [];

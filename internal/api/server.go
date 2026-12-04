@@ -218,7 +218,7 @@ func (s *Server) logReq(next http.Handler) http.Handler {
 		rw := &statusWriter{ResponseWriter: w, status: 200}
 		next.ServeHTTP(rw, r)
 		p := r.URL.Path
-		if strings.HasPrefix(p, "/api/") && !strings.HasSuffix(p, "/watchdog") && !strings.HasSuffix(p, "/tv/active") && !strings.HasPrefix(p, "/api/v1/events") && !strings.HasSuffix(p, "/frame.jpg") {
+		if strings.HasPrefix(p, "/api/") && !strings.HasSuffix(p, "/watchdog") && !strings.HasSuffix(p, "/tv/active") && !strings.HasPrefix(p, "/api/v1/events") && !strings.HasSuffix(p, "/frame.jpg") && !strings.Contains(p, "/hls/") {
 			s.log.Debug("http", "m", r.Method, "p", p, "s", rw.status, "ms", time.Since(start).Milliseconds(), "from", r.RemoteAddr)
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodOptions && rw.status < 300 {
@@ -394,6 +394,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/v1/mirror/status", s.handleMirrorStatus)
 	api.HandleFunc("GET /api/v1/mirror/{name}/frame.jpg", s.handleMirrorFrame)
 	api.HandleFunc("HEAD /api/v1/mirror/{name}/frame.jpg", s.handleMirrorFrame)
+	api.HandleFunc("GET /api/v1/mirror/{name}/hls/{file}", s.handleMirrorHLS)
 	api.HandleFunc("GET /api/v1/tv/mode", s.handleGetMode)
 	api.HandleFunc("POST /api/v1/tv/mode", s.handleSetMode)
 	api.HandleFunc("GET /api/v1/config/plane", s.handleGetPlaneConfig)

@@ -219,11 +219,14 @@ open.length"></textarea>
     </div>
     <h2>Plane</h2>
     <div class="card">
-      <p class="small muted">Plane mode mirrors a web page the Roku cannot render itself: the server keeps it open in headless Edge/Chromium and streams JPEG frames to the TV. The agent sidecar is drawn over it. Agents switch modes with <code>POST /api/v1/tv/mode</code>; the page itself is admin config only.</p>
+      <p class="small muted">Plane mode mirrors a web page the Roku cannot render itself: the server keeps it open in headless Edge/Chromium and, with ffmpeg, encodes it as a 30 fps H.264 stream for the TV (without ffmpeg: JPEG frames, a few fps). The agent sidecar is drawn over it. Agents switch modes with <code>POST /api/v1/tv/mode</code>; the page itself is admin config only.</p>
       <div class="row"><input id="plurl" placeholder="https://kauslive.com" style="flex:1"><label><input type="checkbox" id="plenabled"> enabled</label></div>
       <div class="row small">
         <label>every <input id="plinterval" type="number" min="0.5" step="0.5" style="width:5em"> s</label>
         <label>JPEG quality <input id="plquality" type="number" min="30" max="95" style="width:5em"></label>
+        <label>stream <input id="plfps" type="number" min="0" max="60" style="width:4em"> fps</label>
+        <label>width <input id="plwidth" type="number" min="640" max="1920" step="16" style="width:5.5em"></label>
+        <label><input id="plkbps" type="number" min="500" max="20000" step="500" style="width:6em"> kbps</label>
         <label>auto plane mode after <input id="plidle" type="number" min="0" style="width:5em"> min idle (0 = off)</label>
       </div>
       <div class="row small">
@@ -234,7 +237,8 @@ open.length"></textarea>
         <label>h <input id="sch" type="number" min="120" max="1080" style="width:5.5em"></label>
         <label>alpha <input id="scalpha" type="number" min="0.1" max="1" step="0.05" style="width:5em"></label>
       </div>
-      <div class="row"><input id="plbrowser" placeholder="browser path (blank = system Edge/Chrome)" style="flex:1"><button id="plsave" class="primary">Save</button></div>
+      <div class="row"><input id="plbrowser" placeholder="browser path (blank = system Edge/Chrome)" style="flex:1"></div>
+      <div class="row"><input id="plffmpeg" placeholder="ffmpeg path (blank = next to nova.exe or on PATH)" style="flex:1"><button id="plsave" class="primary">Save</button></div>
       <div id="plstate" class="small muted mono"></div>
       <div class="preview"><img id="plpreview" class="shot" alt="" hidden><div id="plsidecar" class="sidecarbox" hidden></div></div>
     </div>

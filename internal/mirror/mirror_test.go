@@ -9,7 +9,7 @@ import (
 
 func TestNormalize(t *testing.T) {
 	m := Normalize(config.Mirror{Name: " KausLive ", URL: " https://kauslive.com "})
-	if m.Name != "kauslive" || m.URL != "https://kauslive.com" || m.IntervalSec != 1.5 || m.Quality != 75 {
+	if m.Name != "kauslive" || m.URL != "https://kauslive.com" || m.IntervalSec != 1 || m.Quality != 75 || m.StreamWidth != 1280 || m.StreamKbps != 4000 {
 		t.Fatalf("defaults: %+v", m)
 	}
 	if Normalize(config.Mirror{IntervalSec: 0.1}).IntervalSec != 0.5 {
@@ -47,7 +47,7 @@ func TestStoreKeepsETagForIdenticalFrames(t *testing.T) {
 }
 
 func TestServiceWithoutBrowserReportsError(t *testing.T) {
-	s := New(nil, "/definitely/not/a/browser", []config.Mirror{{Name: "a", URL: "https://example.com", Enabled: true}, {Name: "off", URL: "https://example.com"}})
+	s := New(nil, "/definitely/not/a/browser", "/no/ffmpeg", []config.Mirror{{Name: "a", URL: "https://example.com", Enabled: true}, {Name: "off", URL: "https://example.com"}})
 	if s.Browser() != "" && FindBrowser("") == "" {
 		t.Fatalf("browser: %q", s.Browser())
 	}

@@ -96,7 +96,9 @@ shows "updated N min ago" from the server's timestamp.
 The TV has two modes. `dashboard` is the todo/notes screen; `plane` fills
 the screen with a mirror of a web page the Roku cannot render itself (by
 default `https://kauslive.com`, rendered by the Nova server in headless
-Edge and streamed as JPEG frames) and draws your sidecar over it: the
+Edge and, when ffmpeg is installed, encoded as a 30 fps H.264 HLS stream;
+without ffmpeg the TV polls JPEG frames at a few fps) and draws your
+sidecar over it: the
 sidecard headline plus the latest 3-4 notifications. Normal notifications
 show up inside that card; `urgent` / `fullscreen` ones still take over the
 whole screen. Back on the remote returns to the dashboard.
@@ -107,6 +109,7 @@ curl -s -X POST $NOVA/api/v1/tv/mode -H "$AUTH" -H "Content-Type: application/js
 curl -s -X POST $NOVA/api/v1/tv/mode -H "$AUTH" -H "Content-Type: application/json" -d '{"mode":"toggle"}'
 curl -s $NOVA/api/v1/mirror/status -H "$AUTH"
 curl -s $NOVA/api/v1/mirror/kauslive/frame.jpg -H "$AUTH" -o frame.jpg     # ETag / If-None-Match supported
+curl -s $NOVA/api/v1/mirror/kauslive/hls/stream.m3u8 -H "$AUTH"             # live HLS playlist (503 without ffmpeg)
 ```
 
 The mode is persisted and arrives on the TV as a `mode` event. `412` means

@@ -6,7 +6,11 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -21,8 +25,10 @@ type MirrorSource interface {
 	Frame(name string) (mirror.Frame, bool)
 	Has(name string) bool
 	Status() []mirror.Status
-	Reconfigure(browserPath string, specs []config.Mirror)
+	Reconfigure(browserPath, ffmpegPath string, specs []config.Mirror)
 	Browser() string
+	FFmpeg() string
+	StreamDir(name string) (string, bool)
 }
 
 const (
@@ -37,7 +43,7 @@ func (s *Server) initMirror(given MirrorSource) {
 		s.mirror = given
 		return
 	}
-	svc := mirror.New(s.log, s.cfg.BrowserPath, s.cfg.Mirrors)
+	svc := mirror.New(s.log, s.cfg.BrowserPath, s.cfg.FFmpegPath, s.cfg.Mirrors)
 	svc.Start(context.Background())
 	s.mirror = svc
 }
@@ -107,7 +113,47 @@ func (s *Server) handleMirrorStatus(w http.ResponseWriter, r *http.Request) {
 	if st == nil {
 		st = []mirror.Status{}
 	}
-	writeJSON(w, 200, map[string]any{"mirrors": st, "browser": s.mirror.Browser(), "server_time": time.Now().Format(time.RFC3339)})
+	writeJSON(w, 200, map[string]any{"mirrors": st, "browser": s.mirror.Browser(), "ffmpeg": s.mirror.FFmpeg(), "server_time": time.Now().Format(time.RFC3339)})
+}
+
+var hlsFile = regexp.MustCompile(`^[A-Za-z0-9_-]+\.(m3u8|ts)$`)
+
+// GET /api/v1/mirror/{name}/hls/{file}: the live H.264 stream (playlist and
+// 1-second MPEG-TS segments) for the Roku Video node.
+func (s *Server) handleMirrorHLS(w http.ResponseWriter, r *http.Request) {
+	name := strings.ToLower(r.PathValue("name"))
+	file := r.PathValue("file")
+	if !s.mirror.Has(name) {
+		fail(w, 404, "no such mirror")
+		return
+	}
+	if !hlsFile.MatchString(file) {
+		fail(w, 404, "no such file")
+		return
+	}
+	dir, ok := s.mirror.StreamDir(name)
+	if !ok {
+		w.Header().Set("Retry-After", "3")
+		fail(w, 503, "stream not running (ffmpeg missing or still starting)")
+		return
+	}
+	f, err := os.Open(filepath.Join(dir, file))
+	if err != nil {
+		fail(w, 404, "segment gone")
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Cache-Control", "no-cache, no-store, private")
+	if strings.HasSuffix(file, ".m3u8") {
+		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+	} else {
+		w.Header().Set("Content-Type", "video/mp2t")
+	}
+	if fi, err := f.Stat(); err == nil {
+		w.Header().Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
+	}
+	w.WriteHeader(200)
+	_, _ = io.Copy(w, f)
 }
 
 // ---- mode ----
@@ -148,6 +194,12 @@ func (s *Server) modePayload(ctx context.Context) map[string]any {
 				info["running"] = st.Running
 				if st.LastError != "" {
 					info["error"] = st.LastError
+				}
+				if st.Streaming {
+					info["stream"] = "/api/v1/mirror/" + m.Name + "/hls/stream.m3u8"
+					info["stream_fps"] = st.StreamFPS
+				} else if st.StreamError != "" {
+					info["stream_error"] = st.StreamError
 				}
 			}
 		}
@@ -223,6 +275,8 @@ func (s *Server) planeConfig() map[string]any {
 		"mirrors":                 ms,
 		"browser_path":            s.cfg.BrowserPath,
 		"browser":                 s.mirror.Browser(),
+		"ffmpeg_path":             s.cfg.FFmpegPath,
+		"ffmpeg":                  s.mirror.FFmpeg(),
 		"plane_mode_idle_minutes": s.cfg.PlaneModeIdleMinutes,
 		"sidecar":                 s.cfg.Sidecar,
 	}
@@ -238,6 +292,7 @@ func (s *Server) handlePatchPlaneConfig(w http.ResponseWriter, r *http.Request) 
 	var in struct {
 		Mirrors     *[]config.Mirror `json:"mirrors"`
 		BrowserPath *string          `json:"browser_path"`
+		FFmpegPath  *string          `json:"ffmpeg_path"`
 		IdleMinutes *int             `json:"plane_mode_idle_minutes"`
 		Sidecar     *json.RawMessage `json:"sidecar"`
 	}
@@ -266,6 +321,9 @@ func (s *Server) handlePatchPlaneConfig(w http.ResponseWriter, r *http.Request) 
 	if in.BrowserPath != nil {
 		s.cfg.BrowserPath = strings.TrimSpace(*in.BrowserPath)
 	}
+	if in.FFmpegPath != nil {
+		s.cfg.FFmpegPath = strings.TrimSpace(*in.FFmpegPath)
+	}
 	if in.IdleMinutes != nil {
 		if *in.IdleMinutes < 0 {
 			fail(w, 400, "plane_mode_idle_minutes must be >= 0")
@@ -293,7 +351,7 @@ func (s *Server) handlePatchPlaneConfig(w http.ResponseWriter, r *http.Request) 
 		fail(w, 500, "save config: "+err.Error())
 		return
 	}
-	s.mirror.Reconfigure(s.cfg.BrowserPath, s.cfg.Mirrors)
+	s.mirror.Reconfigure(s.cfg.BrowserPath, s.cfg.FFmpegPath, s.cfg.Mirrors)
 	ctx, cancel := s.ctx(r)
 	defer cancel()
 	// The channel re-reads geometry and the mirror name from the mode event.

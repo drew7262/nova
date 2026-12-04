@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,6 +22,7 @@ import (
 type fakeMirror struct {
 	frames map[string]mirror.Frame
 	recfg  int
+	hls    string
 }
 
 func (f *fakeMirror) Frame(name string) (mirror.Frame, bool) {
@@ -35,8 +37,15 @@ func (f *fakeMirror) Status() []mirror.Status {
 	}
 	return out
 }
-func (f *fakeMirror) Reconfigure(string, []config.Mirror) { f.recfg++ }
-func (f *fakeMirror) Browser() string                     { return "fake" }
+func (f *fakeMirror) Reconfigure(string, string, []config.Mirror) { f.recfg++ }
+func (f *fakeMirror) Browser() string                             { return "fake" }
+func (f *fakeMirror) FFmpeg() string                              { return "" }
+func (f *fakeMirror) StreamDir(name string) (string, bool) {
+	if f.hls != "" && name == "kauslive" {
+		return f.hls, true
+	}
+	return "", false
+}
 
 func newTestServer(t *testing.T, fm *fakeMirror) (*Server, http.Handler, string) {
 	t.Helper()
@@ -213,7 +222,7 @@ func TestPlaneConfigAdminOnly(t *testing.T) {
 		Sidecar config.Sidecar  `json:"sidecar"`
 	}
 	json.Unmarshal(rec.Body.Bytes(), &pc)
-	if pc.Idle != 12 || pc.Sidecar.W != 500 || len(pc.Mirrors) != 1 || pc.Mirrors[0].Name != "flights" || pc.Mirrors[0].IntervalSec != 1.5 || pc.Mirrors[0].Quality != 75 {
+	if pc.Idle != 12 || pc.Sidecar.W != 500 || len(pc.Mirrors) != 1 || pc.Mirrors[0].Name != "flights" || pc.Mirrors[0].IntervalSec != 1 || pc.Mirrors[0].Quality != 75 {
 		t.Fatalf("patched config: %+v", pc)
 	}
 	if fm.recfg != 1 {
@@ -233,5 +242,43 @@ func TestPlaneConfigAdminOnly(t *testing.T) {
 		if rec := do(h, "PATCH", "/api/v1/config/plane", auth, bad, nil); rec.Code != 400 {
 			t.Errorf("%s: want 400, got %d", bad, rec.Code)
 		}
+	}
+}
+
+func TestMirrorHLS(t *testing.T) {
+	fm := &fakeMirror{frames: map[string]mirror.Frame{"kauslive": {Data: []byte("jpg"), ETag: "x", At: time.Now()}}}
+	_, h, _ := newTestServer(t, fm)
+	get := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("Authorization", "Bearer testtoken")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := get("/api/v1/mirror/kauslive/hls/stream.m3u8"); rec.Code != 503 {
+		t.Fatalf("no stream: want 503, got %d", rec.Code)
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "stream.m3u8"), []byte("#EXTM3U\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "seg_00001.ts"), []byte("ts"), 0o600)
+	fm.hls = dir
+	rec := get("/api/v1/mirror/kauslive/hls/stream.m3u8")
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/vnd.apple.mpegurl" || rec.Body.String() != "#EXTM3U\n" {
+		t.Fatalf("playlist: %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+	if rec := get("/api/v1/mirror/kauslive/hls/seg_00001.ts"); rec.Code != 200 || rec.Header().Get("Content-Type") != "video/mp2t" {
+		t.Fatalf("segment: %d", rec.Code)
+	}
+	if rec := get("/api/v1/mirror/kauslive/hls/seg_00002.ts"); rec.Code != 404 {
+		t.Fatalf("missing segment: want 404, got %d", rec.Code)
+	}
+	if rec := get("/api/v1/mirror/kauslive/hls/..%2Fnova.json"); rec.Code != 404 {
+		t.Fatalf("traversal: want 404, got %d", rec.Code)
+	}
+	req := httptest.NewRequest("GET", "/api/v1/mirror/kauslive/hls/stream.m3u8", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 401 {
+		t.Fatalf("unauthenticated: want 401, got %d", rec.Code)
 	}
 }
