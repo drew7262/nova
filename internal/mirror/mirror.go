@@ -27,6 +27,7 @@ import (
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/remote"
 
@@ -485,6 +486,9 @@ func (r *run) session(ctx context.Context) error {
 	if err := r.navigate(bctx); err != nil {
 		return err
 	}
+	if reused {
+		r.closeOtherTabs(bctx)
+	}
 	var st *streamer
 	if r.spec.StreamFPS > 0 && r.ffmpeg != "" {
 		st = newStreamer(r, r.ffmpeg, filepath.Join(dataDir, "hls"))
@@ -540,6 +544,35 @@ func (r *run) session(ctx context.Context) error {
 			lastOK = time.Now()
 			r.store(data)
 		}
+	}
+}
+
+// closeOtherTabs closes every page of a reused browser except ours. A nova
+// process that was killed leaves its tab behind, and each attach opens a new
+// one; a few dozen copies of the page were seen eating 17 GB.
+func (r *run) closeOtherTabs(bctx context.Context) {
+	c := chromedp.FromContext(bctx)
+	if c == nil || c.Target == nil {
+		return
+	}
+	infos, err := chromedp.Targets(bctx)
+	if err != nil {
+		return
+	}
+	n := 0
+	for _, ti := range infos {
+		if ti.Type != "page" || ti.TargetID == c.Target.TargetID {
+			continue
+		}
+		cctx, cancel := context.WithTimeout(bctx, 5*time.Second)
+		_, err := chromedp.CallBrowser(cctx, target.CloseTarget, target.CloseTargetParams{TargetID: ti.TargetID})
+		cancel()
+		if err == nil {
+			n++
+		}
+	}
+	if n > 0 {
+		r.log.Info("closed leftover mirror tabs", "count", n)
 	}
 }
 
