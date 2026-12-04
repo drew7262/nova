@@ -8,7 +8,7 @@ import (
 )
 
 func TestNormalize(t *testing.T) {
-	m := Normalize(config.Mirror{Name: " KasusLive ", URL: " https://kauslive.com "})
+	m := Normalize(config.Mirror{Name: " KausLive ", URL: " https://kauslive.com "})
 	if m.Name != "kauslive" || m.URL != "https://kauslive.com" || m.IntervalSec != 1.5 || m.Quality != 75 {
 		t.Fatalf("defaults: %+v", m)
 	}
