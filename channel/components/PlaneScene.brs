@@ -173,7 +173,8 @@ sub onSidecarVisible()
     m.sidecar.visible = m.top.sidecarVisible
 end sub
 
-' Keys bubble up to MainScene (overlay "plane").
+' Keys bubble up to MainScene (overlay "plane"); nothing is handled here.
 function onKeyEvent(key as String, press as Boolean) as Boolean
+    if press and key = "" then return true
     return false
 end function
