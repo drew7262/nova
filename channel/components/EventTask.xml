@@ -5,7 +5,9 @@
   <interface>
     <field id="serverUrl" type="string" />
     <field id="token" type="string" />
-    <field id="since" type="integer" value="0" />
+    <!-- -1: start at the server's newest event. 0 would replay its whole
+         backlog, popping old urgent alerts again on every launch. -->
+    <field id="since" type="integer" value="-1" />
     <!-- { seq, events: [...] } -->
     <field id="batch" type="assocarray" />
     <field id="connected" type="boolean" value="false" />
