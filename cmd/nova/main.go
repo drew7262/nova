@@ -256,6 +256,7 @@ func run(ctx context.Context, cfgPath string, debug, asService bool) error {
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10,
 		// No WriteTimeout: SSE and long-poll responses stay open on purpose.
 	}
+	defer srv.Close() // plane-mode mirror browsers
 
 	go wd.Run(ctx)
 	go srv.Engine().RunScheduler(ctx)

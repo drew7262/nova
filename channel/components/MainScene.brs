@@ -90,6 +90,7 @@ sub init()
     m.rail.setFocus(true)
     m.top.observeField("isScreensaver", "onScreensaver")
     onLaunchArgs()
+    planeInit()
 end sub
 
 sub onLaunchArgs()
@@ -100,6 +101,7 @@ sub onScreensaver()
     if m.top.isScreensaver then
         m.hint.text = "Screensaver   ·   press any key to exit"
     end if
+    planeOnScreensaver()
 end sub
 
 sub onInputArgs()
@@ -119,6 +121,8 @@ sub handleArgs(args as Object)
         openNotifications()
     else if args.nova = "youtube" then
         openYouTube()
+    else if args.nova = "plane" then
+        enterPlaneMode(true)
     end if
 end sub
 
@@ -213,6 +217,8 @@ sub onApi(ev as Object)
             m.ytChannels = r.json.channels
             m.ytSources = invalid
         end if
+    else if tag = "mode" or tag = "modeset" or tag = "planenotifs" then
+        planeApi(tag, r.json)
     end if
 end sub
 
@@ -250,7 +256,10 @@ sub onTiles(json as Object)
             if t.icon <> invalid and t.icon <> "" then n.iconUrl = m.cfg.server_url + t.icon + "?token=" + m.cfg.token
         end if
     end for
-    ' Extra tiles at the bottom: Notifications, Scripts, Roku Home and Settings.
+    ' Extra tiles at the bottom: Planes, Notifications, Scripts, Roku Home and Settings.
+    n = content.CreateChild("ContentNode")
+    n.title = "Planes"
+    n.addFields({ action: "", kind: "plane", tileId: "plane", iconUrl: "", subtitle: "" })
     n = content.CreateChild("ContentNode")
     n.title = notifTileLabel()
     n.addFields({ action: "", kind: "notifications", tileId: "notifications", iconUrl: "", subtitle: "" })
@@ -387,6 +396,9 @@ sub onTileSelected()
         return
     else if c.kind = "youtube" then
         openYouTube()
+        return
+    else if c.kind = "plane" then
+        enterPlaneMode(true)
         return
     end if
     showToast(c.title + "...")
@@ -549,6 +561,7 @@ end sub
 
 function onKeyEvent(key as String, press as Boolean) as Boolean
     if not press then return false
+    planeKeySeen()
     if m.top.isScreensaver then return false
     if m.overlay <> "" then return overlayKey(key)
     if key = "right" then

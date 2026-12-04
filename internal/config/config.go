@@ -106,6 +106,12 @@ type Config struct {
 	YouTube     YouTube  `json:"youtube"`
 	Update      Update   `json:"update"`
 	Scripts     Scripts  `json:"scripts"`
+	// Plane mode: server-side page mirrors shown full screen on the TV.
+	Mirrors              []Mirror `json:"mirrors"`
+	BrowserPath          string   `json:"browser_path"`
+	FFmpegPath           string   `json:"ffmpeg_path"`
+	PlaneModeIdleMinutes int      `json:"plane_mode_idle_minutes"`
+	Sidecar              Sidecar  `json:"sidecar"`
 }
 
 func Default() Config {
@@ -137,6 +143,8 @@ func Default() Config {
 		Update:   Update{Repo: "drew7262/nova", CheckIntervalH: 6, QuietHours: "18:00-23:30"},
 		Scripts:  Scripts{DefaultTimeoutS: 10, MaxTimeoutS: 120},
 		Security: Security{TrustProxyHeaders: true, LoginMaxFailures: 8, LoginWindowMin: 15, LoginLockoutMin: 15},
+		Mirrors:  DefaultMirrors(),
+		Sidecar:  DefaultSidecar(),
 	}
 }
 
@@ -218,6 +226,7 @@ func Load(path string) (Config, bool, error) {
 			return cfg, false, err
 		}
 	}
+	PlaneDefaults(&cfg)
 	return cfg, false, nil
 }
 
@@ -235,4 +244,57 @@ func Resolve(cfgPath, p string) string {
 		return p
 	}
 	return filepath.Join(filepath.Dir(cfgPath), p)
+}
+
+// ---- plane mode ----
+
+// Mirror is a web page rendered server-side (headless Edge/Chromium) and
+// streamed to the TV as JPEG frames; see internal/mirror. Admin config only.
+type Mirror struct {
+	Name        string  `json:"name"`
+	URL         string  `json:"url"`
+	IntervalSec float64 `json:"interval_sec"`
+	Quality     int     `json:"quality"`
+	Enabled     bool    `json:"enabled"`
+	// H.264 stream (needs ffmpeg): output frame rate, width (height follows
+	// 16:9) and bitrate. stream_fps 0 disables the stream for this mirror.
+	StreamFPS   int `json:"stream_fps"`
+	StreamWidth int `json:"stream_width"`
+	StreamKbps  int `json:"stream_kbps"`
+}
+
+// Sidecar is the geometry of the agent card drawn over the mirror in plane
+// mode (1920x1080 coordinates).
+type Sidecar struct {
+	X     int     `json:"x"`
+	Y     int     `json:"y"`
+	W     int     `json:"w"`
+	H     int     `json:"h"`
+	Alpha float64 `json:"alpha"`
+}
+
+// DefaultMirrors is the plane-mode mirror set of a fresh install.
+func DefaultMirrors() []Mirror {
+	return []Mirror{{Name: "kauslive", URL: "https://kauslive.com", IntervalSec: 1, Quality: 75, Enabled: true, StreamFPS: 30, StreamWidth: 1280, StreamKbps: 4000}}
+}
+
+// DefaultSidecar sits bottom-right, above the map attribution.
+func DefaultSidecar() Sidecar {
+	return Sidecar{X: 1460, Y: 760, W: 420, H: 260, Alpha: 0.6}
+}
+
+// PlaneDefaults fills zero values of the plane-mode keys (called by Load).
+func PlaneDefaults(cfg *Config) {
+	if cfg.Mirrors == nil {
+		cfg.Mirrors = DefaultMirrors()
+	}
+	if cfg.Sidecar.W <= 0 || cfg.Sidecar.H <= 0 {
+		cfg.Sidecar = DefaultSidecar()
+	}
+	if cfg.Sidecar.Alpha <= 0 || cfg.Sidecar.Alpha > 1 {
+		cfg.Sidecar.Alpha = 0.6
+	}
+	if cfg.PlaneModeIdleMinutes < 0 {
+		cfg.PlaneModeIdleMinutes = 0
+	}
 }

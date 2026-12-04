@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Plane mode: full-screen mirror of a web page with the agent sidecar on
+     top. Preferred path: the server's H.264 HLS stream (30 fps) in a Video
+     node. Fallback when there is no stream or it fails: JPEG frames from the
+     server, double-buffered in two Posters (a few fps).
+     Lives inside MainScene as an overlay; MainScene owns the keys. -->
+<component name="PlaneScene" extends="Group">
+  <interface>
+    <field id="serverUrl" type="string" />
+    <field id="token" type="string" />
+    <!-- e.g. /api/v1/mirror/kauslive/frame.jpg -->
+    <field id="framePath" type="string" />
+    <field id="intervalMs" type="integer" value="1000" />
+    <!-- e.g. /api/v1/mirror/kauslive/hls/stream.m3u8; "" = JPEG frames only -->
+    <field id="streamPath" type="string" />
+    <!-- "video" while the HLS stream plays, "frames" on the JPEG fallback, "" idle -->
+    <field id="source" type="string" value="" />
+    <!-- true while plane mode is on screen: starts/stops the frame task -->
+    <field id="active" type="boolean" value="false" onChange="onActive" />
+    <!-- forwarded to the sidecar -->
+    <field id="geometry" type="assocarray" onChange="onGeometry" />
+    <field id="card" type="assocarray" onChange="onCard" />
+    <field id="notifs" type="array" onChange="onNotifs" />
+    <field id="highlightId" type="integer" value="0" onChange="onHighlight" />
+    <field id="sidecarVisible" type="boolean" value="true" onChange="onSidecarVisible" />
+    <!-- read by MainScene -->
+    <field id="online" type="boolean" value="false" />
+    <field id="frames" type="integer" value="0" />
+    <!-- bump once a second -->
+    <field id="tick" type="integer" value="0" onChange="onTick" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/NovaConfig.brs" />
+  <script type="text/brightscript" uri="pkg:/components/PlaneScene.brs" />
+  <children>
+    <Rectangle id="bg" width="1920" height="1080" color="#000000" />
+    <Video id="video" width="1920" height="1080" visible="false" enableUI="false" enableTrickPlay="false" />
+    <Poster id="posterA" width="1920" height="1080" loadDisplayMode="scaleToFit" visible="false" />
+    <Poster id="posterB" width="1920" height="1080" loadDisplayMode="scaleToFit" visible="false" />
+    <Group id="waiting">
+      <Label id="waitLabel" translation="[0, 500]" width="1920" horizAlign="center" color="#8FA6CC" text="Connecting to the mirror..." font="font:MediumSystemFont" />
+    </Group>
+    <Group id="badge" translation="[40, 40]" visible="false">
+      <Rectangle width="260" height="54" color="#0F2447" opacity="0.85" />
+      <Rectangle width="6" height="54" color="#FF6B6B" />
+      <Label id="badgeLabel" translation="[22, 14]" width="230" color="#E6EEFF" text="mirror offline" font="font:SmallestSystemFont" />
+    </Group>
+    <Group id="hintGroup" translation="[40, 1000]">
+      <Rectangle width="420" height="44" color="#0F2447" opacity="0.7" />
+      <Label id="hint" translation="[16, 10]" width="400" color="#8FA6CC" text="Back: dashboard   ·   OK: hide card" font="font:SmallestSystemFont" />
+    </Group>
+    <PlaneSidecar id="sidecar" />
+  </children>
+</component>

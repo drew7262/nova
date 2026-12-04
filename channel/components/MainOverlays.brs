@@ -33,6 +33,7 @@ sub onEvents(ev as Object)
     if batch = invalid or batch.events = invalid then return
     dataDirty = false
     for each e in batch.events
+        planeEvent(e)
         if e.type = "notification" then
             if e.data <> invalid then showNotification(e.data)
         else if e.type = "notification_read" then
@@ -98,6 +99,10 @@ function hasToast(idStr as String) as Boolean
 end function
 
 sub addToast(n as Object)
+    if m.planeMode = true then
+        planeNotify(n)
+        return
+    end if
     now = CreateObject("roDateTime").AsSeconds()
     dur = 10
     if n.duration_s <> invalid and n.duration_s > 0 then dur = n.duration_s
@@ -200,6 +205,7 @@ sub hideAlert(markRead as Boolean)
         m.overlay = m.prevOverlay
         if m.overlay = "notifs" then m.notifGrid.setFocus(true)
         if m.overlay = "yt" then m.ytGrid.setFocus(true)
+        if m.overlay = "plane" then m.plane.setFocus(true)
     else
         m.overlay = ""
         setArea(m.focusArea)
@@ -214,6 +220,7 @@ sub tickOverlays(now as Integer)
         if now >= m.toastList[i].until then dismissToast(i, false)
     end for
     if now mod 15 = 0 then paintSideAge()
+    planeTick(now)
 end sub
 
 ' ---------- unread badge ----------
@@ -573,6 +580,11 @@ end sub
 sub closeOverlay()
     m.notifScreen.visible = false
     m.ytScreen.visible = false
+    if m.planeMode = true then
+        m.overlay = "plane"
+        m.plane.setFocus(true)
+        return
+    end if
     m.overlay = ""
     setArea(m.focusArea)
 end sub
@@ -617,6 +629,8 @@ function overlayKey(key as String) as Boolean
             return false
         end if
         return true
+    else if m.overlay = "plane" then
+        return planeKey(key)
     end if
     return false
 end function

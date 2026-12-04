@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Polls GET /api/v1/mirror/{name}/frame.jpg with If-None-Match and writes
+     each new frame to tmp:/ so PlaneScene can show it in a Poster. -->
+<component name="PlaneFrameTask" extends="Task">
+  <interface>
+    <field id="serverUrl" type="string" />
+    <field id="token" type="string" />
+    <field id="path" type="string" />
+    <field id="intervalMs" type="integer" value="1500" />
+    <!-- { file, etag, seq, bytes } -->
+    <field id="frame" type="assocarray" />
+    <!-- "" when the last request worked; a short message otherwise -->
+    <field id="error" type="string" />
+    <field id="online" type="boolean" value="false" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/PlaneFrameTask.brs" />
+</component>

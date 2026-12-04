@@ -63,7 +63,8 @@ curl -s "$NOVA/api/v1/events?since=0&wait=25" -H "$AUTH"
 ```
 
 Event types: `notification`, `notification_read`, `notification_dismiss`,
-`sidecard`, `data` (todos/notes changed), `tv`.
+`sidecard`, `data` (todos/notes changed), `tv`, `mode` (dashboard/plane
+switch; carries the same payload as `GET /api/v1/tv/mode`).
 
 ## Your sidecard on the dashboard
 
@@ -89,6 +90,33 @@ curl -s -X POST $NOVA/api/v1/sidecard/entries -H "$AUTH" -H "Content-Type: appli
 
 Read / clear: `GET /api/v1/sidecard`, `DELETE /api/v1/sidecard`. The TV
 shows "updated N min ago" from the server's timestamp.
+
+## Plane mode (the TV shows the live-flights map)
+
+The TV has two modes. `dashboard` is the todo/notes screen; `plane` fills
+the screen with a mirror of a web page the Roku cannot render itself (by
+default `https://kauslive.com`, rendered by the Nova server in headless
+Edge and, when ffmpeg is installed, encoded as a 30 fps H.264 HLS stream;
+without ffmpeg the TV polls JPEG frames at a few fps) and draws your
+sidecar over it: the
+sidecard headline plus the latest 3-4 notifications. Normal notifications
+show up inside that card; `urgent` / `fullscreen` ones still take over the
+whole screen. Back on the remote returns to the dashboard.
+
+```bash
+curl -s $NOVA/api/v1/tv/mode -H "$AUTH"
+curl -s -X POST $NOVA/api/v1/tv/mode -H "$AUTH" -H "Content-Type: application/json" -d '{"mode":"plane"}'
+curl -s -X POST $NOVA/api/v1/tv/mode -H "$AUTH" -H "Content-Type: application/json" -d '{"mode":"toggle"}'
+curl -s $NOVA/api/v1/mirror/status -H "$AUTH"
+curl -s $NOVA/api/v1/mirror/kauslive/frame.jpg -H "$AUTH" -o frame.jpg     # ETag / If-None-Match supported
+curl -s $NOVA/api/v1/mirror/kauslive/hls/stream.m3u8 -H "$AUTH"             # live HLS playlist (503 without ffmpeg)
+```
+
+The mode is persisted and arrives on the TV as a `mode` event. `412` means
+no mirror is enabled. Which page is mirrored, how often, and where the
+sidecar sits are **admin config only** (`GET/PATCH /api/v1/config/plane`,
+or the Plane section of Setup in the web UI): an agent cannot point the
+mirror at another URL.
 
 ## Todos and notes
 

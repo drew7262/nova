@@ -73,6 +73,51 @@ func main() {
 	write(dir, "splash_sd.png", 720, 480, true)
 	write(dir, "tile_bg.png", 32, 32, false)
 	writeChime(filepath.Join(filepath.Dir(dir), "sounds", "chime.wav"))
+	writeRounded9(filepath.Join(dir, "rounded.9.png"), 64, 18)
+}
+
+// writeRounded9 writes a white rounded-rectangle 9-patch (plane-mode sidecar
+// background; tinted and faded by the Poster's blendColor/opacity). The 1 px
+// border carries the stretch guides: the middle run of the top row and of the
+// left column is black.
+func writeRounded9(path string, size, radius int) {
+	img := image.NewRGBA(image.Rect(0, 0, size+2, size+2))
+	fr := float64(radius)
+	for y := 0; y < size; y++ {
+		for x := 0; x < size; x++ {
+			// Distance from the nearest corner circle centre.
+			cx, cy := float64(x)+0.5, float64(y)+0.5
+			dx, dy := 0.0, 0.0
+			if cx < fr {
+				dx = fr - cx
+			} else if cx > float64(size)-fr {
+				dx = cx - (float64(size) - fr)
+			}
+			if cy < fr {
+				dy = fr - cy
+			} else if cy > float64(size)-fr {
+				dy = cy - (float64(size) - fr)
+			}
+			d := math.Sqrt(dx*dx + dy*dy)
+			a := 1.0
+			if d > fr-0.5 {
+				a = math.Max(0, fr+0.5-d)
+			}
+			img.SetRGBA(x+1, y+1, color.RGBA{uint8(255 * a), uint8(255 * a), uint8(255 * a), uint8(255 * a)})
+		}
+	}
+	for i := radius + 1; i <= size-radius; i++ {
+		img.SetRGBA(i, 0, color.RGBA{0, 0, 0, 255})
+		img.SetRGBA(0, i, color.RGBA{0, 0, 0, 255})
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		panic(err)
+	}
 }
 
 // writeChime writes a short two-note PCM chime (16-bit mono, 22050 Hz).
