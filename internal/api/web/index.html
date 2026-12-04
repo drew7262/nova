@@ -1,1 +1,144 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Nova</title></head><body style="background:#0B1A33;color:#E6EEFF;font-family:sans-serif"><h1>Nova</h1><p>Web UI coming up.</p></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B1A33">
+<title>Nova</title>
+<link rel="stylesheet" href="app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230F2447'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%234C8DFF' stroke-width='3'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="ring"></span> Nova</div>
+  <div id="tvstate" class="tvstate">…</div>
+</header>
+
+<main id="view"></main>
+
+<nav class="tabs">
+  <button data-tab="todos" class="active">Todos</button>
+  <button data-tab="notes">Notes</button>
+  <button data-tab="remote">Remote</button>
+  <button data-tab="setup">Setup</button>
+</nav>
+
+<div id="toast" class="toast"></div>
+
+<!-- Templates -->
+<template id="t-todos">
+  <section class="pane">
+    <div class="row lists" id="lists"></div>
+    <form id="addform" class="addrow" autocomplete="off">
+      <input id="addtitle" placeholder="Add a todo…  (#tag  !high  @tomorrow)" required>
+      <button type="submit" class="primary">Add</button>
+    </form>
+    <ul id="items" class="items"></ul>
+    <div class="row small muted">
+      <label><input type="checkbox" id="showdone"> show completed</label>
+      <button id="cleardone" class="link">clear completed</button>
+      <button id="newlist" class="link">new list</button>
+      <button id="renamelist" class="link">rename</button>
+      <button id="dellist" class="link danger">delete list</button>
+    </div>
+  </section>
+</template>
+
+<template id="t-notes">
+  <section class="pane">
+    <h2>Quick text <span class="muted small">(shown on the TV)</span></h2>
+    <textarea id="quicktext" rows="4" placeholder="Anything you want on the TV panel…"></textarea>
+    <div class="row"><button id="savequick" class="primary">Save</button><span id="quickstate" class="muted small"></span></div>
+    <h2>Notes</h2>
+    <form id="noteform" class="card">
+      <input id="notetitle" placeholder="Title">
+      <textarea id="notebody" rows="3" placeholder="Body"></textarea>
+      <div class="row"><label><input type="checkbox" id="notepinned"> pin to TV</label><button class="primary" type="submit">Add note</button></div>
+    </form>
+    <div id="notes" class="notes"></div>
+  </section>
+</template>
+
+<template id="t-remote">
+  <section class="pane remote">
+    <div class="grid3">
+      <button data-key="PowerOn" class="pow">Power on</button>
+      <button data-act="dashboard" class="accent">Dashboard</button>
+      <button data-key="PowerOff" class="pow off">Power off</button>
+    </div>
+    <h3>Inputs</h3>
+    <div class="grid3" id="inputs"></div>
+    <h3>Apps</h3>
+    <div class="grid3" id="apps"></div>
+    <h3>Volume</h3>
+    <div class="grid3">
+      <button data-key="VolumeDown">Vol −</button>
+      <button data-key="VolumeMute">Mute</button>
+      <button data-key="VolumeUp">Vol +</button>
+    </div>
+    <h3>Navigation</h3>
+    <div class="dpad">
+      <button data-key="Back" class="corner">Back</button>
+      <button data-key="Up">▲</button>
+      <button data-key="Home" class="corner">Home</button>
+      <button data-key="Left">◀</button>
+      <button data-key="Select" class="ok">OK</button>
+      <button data-key="Right">▶</button>
+      <button data-key="InstantReplay" class="corner">↺</button>
+      <button data-key="Down">▼</button>
+      <button data-key="Info" class="corner">✱</button>
+    </div>
+    <div class="grid3">
+      <button data-key="Rev">◀◀</button>
+      <button data-key="Play">▶ ❚❚</button>
+      <button data-key="Fwd">▶▶</button>
+    </div>
+    <form id="typeform" class="addrow"><input id="typetext" placeholder="Type text on the TV…"><button class="primary">Send</button></form>
+  </section>
+</template>
+
+<template id="t-setup">
+  <section class="pane">
+    <h2>TV</h2>
+    <div id="tvinfo" class="card mono small">loading…</div>
+    <h2>Channel</h2>
+    <div class="card">
+      <p class="small muted">Sideloads the embedded Nova channel to the TV (developer mode must be on). Dev password: <span id="pwstate"></span></p>
+      <div class="row">
+        <button id="install" class="primary">Install / update on TV</button>
+        <a class="button" href="/channel.zip">Download zip</a>
+        <button id="screenshot">Screenshot</button>
+        <button id="uninstall" class="danger">Remove</button>
+      </div>
+      <div class="row"><input id="devpw" type="password" placeholder="Dev password"><button id="savepw">Save</button></div>
+      <div id="installmsg" class="small"></div>
+      <img id="shot" class="shot" alt="" hidden>
+    </div>
+    <h2>Watchdog</h2>
+    <div class="card">
+      <div class="row">
+        <label><input type="checkbox" id="wden"> enabled</label>
+        <label>delay <input id="wddelay" type="number" min="200" step="100" style="width:6em"> ms</label>
+        <button id="wdsave">Save</button>
+        <button id="wdpause">Pause 5 min</button>
+      </div>
+      <div id="wdstate" class="small muted mono"></div>
+    </div>
+    <h2>Pinned apps</h2>
+    <div class="card">
+      <p class="small muted">Tick the apps that show as tiles on the dashboard.</p>
+      <div id="pinlist" class="pins"></div>
+      <div class="row"><label><input type="checkbox" id="showall"> show every installed app instead</label><button id="savepins" class="primary">Save</button></div>
+    </div>
+    <h2>API</h2>
+    <div class="card small">
+      <p>Base URL: <code id="baseurl"></code></p>
+      <p>Spec: <a href="/api/openapi.json">/api/openapi.json</a></p>
+      <p>Token: <code id="tokshow">••••••••</code> <button id="tokchange" class="link">change</button> <button id="tokreveal" class="link">reveal</button></p>
+    </div>
+  </section>
+</template>
+
+<script src="app.js"></script>
+</body>
+</html>

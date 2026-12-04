@@ -8,6 +8,7 @@ import (
 	"crypto/md5"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -98,12 +99,39 @@ func (in *Installer) Screenshot(ctx context.Context) ([]byte, string, error) {
 
 func (in *Installer) post(ctx context.Context, fill func(*multipart.Writer) error) (*Result, error) {
 	body, err := in.postRaw(ctx, "/plugin_install", fill)
-	r := &Result{Status: 200}
 	if err != nil {
-		r.Message = err.Error()
-		return r, err
+		return &Result{Message: err.Error()}, err
 	}
-	txt := string(body)
+	return parsePage(string(body))
+}
+
+// parsePage extracts the installer's verdict from its HTML response.
+func parsePage(txt string) (*Result, error) {
+	r := &Result{Status: 200}
+	// Newer firmware embeds: var params = JSON.parse('{"messages":[...]}');
+	if m := regexp.MustCompile(`JSON\.parse\('(\{.*?\})'\);`).FindStringSubmatch(txt); len(m) > 1 {
+		var params struct {
+			Messages []struct {
+				Text string `json:"text"`
+				Type string `json:"type"`
+			} `json:"messages"`
+		}
+		if json.Unmarshal([]byte(strings.ReplaceAll(m[1], `\\'`, `'`)), &params) == nil && len(params.Messages) > 0 {
+			var msgs []string
+			r.OK = true
+			for _, msg := range params.Messages {
+				if msg.Type == "error" {
+					r.OK = false
+				}
+				msgs = append(msgs, strings.TrimSpace(msg.Text))
+			}
+			r.Message = strings.Join(msgs, " | ")
+			if r.OK && !strings.Contains(r.Message, "Success") && !strings.Contains(r.Message, "Identical") && !strings.Contains(r.Message, "Delete") {
+				r.OK = false
+			}
+			return r, nil
+		}
+	}
 	switch {
 	case strings.Contains(txt, "Install Success"):
 		r.OK, r.Message = true, "Install Success"
@@ -148,7 +176,9 @@ func (in *Installer) postRaw(ctx context.Context, path string, fill func(*multip
 	if resp.StatusCode == 401 {
 		return nil, fmt.Errorf("installer rejected the dev password (HTTP 401)")
 	}
-	if resp.StatusCode != 200 {
+	// Roku OS 12+ answers 400 for a failed install but still renders the page
+	// with the messages block, so let the caller parse it.
+	if resp.StatusCode != 200 && resp.StatusCode != 400 {
 		return nil, fmt.Errorf("installer HTTP %d", resp.StatusCode)
 	}
 	return body, nil

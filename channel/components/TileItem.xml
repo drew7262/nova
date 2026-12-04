@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- One rail tile: colored panel, optional icon, label. Used by MarkupGrid. -->
+<component name="TileItem" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="onContent" />
+    <field id="focusPercent" type="float" onChange="onFocus" />
+    <field id="itemHasFocus" type="boolean" onChange="onFocus" />
+    <field id="gridHasFocus" type="boolean" onChange="onFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/NovaConfig.brs" />
+  <script type="text/brightscript" uri="pkg:/components/TileItem.brs" />
+  <children>
+    <Rectangle id="bg" width="380" height="84" color="#152D5A" />
+    <Rectangle id="bar" width="6" height="84" color="#4C8DFF" visible="false" />
+    <Poster id="icon" translation="[24, 14]" width="56" height="56" loadDisplayMode="scaleToFit" visible="false" />
+    <Label id="label" translation="[28, 0]" height="84" width="330" vertAlign="center" color="#E6EEFF" font="font:MediumBoldSystemFont" />
+    <Label id="sub" translation="[28, 54]" width="330" color="#8FA6CC" visible="false" font="font:SmallestSystemFont" />
+  </children>
+</component>

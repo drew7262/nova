@@ -2,17 +2,45 @@
 <component name="MainScene" extends="Scene">
   <interface>
     <field id="launchArgs" type="assocarray" />
-    <field id="inputArgs" type="assocarray" />
+    <field id="inputArgs" type="assocarray" onChange="onInputArgs" />
     <field id="isScreensaver" type="boolean" value="false" />
   </interface>
   <script type="text/brightscript" uri="pkg:/source/NovaConfig.brs" />
   <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />
   <children>
     <Rectangle id="bg" width="1920" height="1080" color="#0B1A33" />
-    <Label id="clock" translation="[96, 80]" font="font:LargeBoldSystemFont" color="#E6EEFF" text="--:--" />
-    <Label id="date" translation="[96, 230]" font="font:MediumSystemFont" color="#8FA6CC" text="" />
-    <Label id="status" translation="[96, 400]" width="1728" wrap="true" font="font:MediumSystemFont" color="#E6EEFF" text="Nova starting..." />
-    <Label id="probe" translation="[96, 520]" width="1728" height="480" wrap="true" font="font:SmallestSystemFont" color="#8FA6CC" text="" />
+    <Rectangle id="bgTop" width="1920" height="540" color="#0F2447" />
+    <Rectangle id="bgFade" translation="[0, 540]" width="1920" height="2" color="#0D1F3D" />
+
+    <!-- Left rail -->
+    <Label id="brand" translation="[60, 56]" color="#4C8DFF" text="NOVA" font="font:MediumBoldSystemFont" />
+    <Label id="railHint" translation="[150, 60]" color="#8FA6CC" text="Inputs and apps" font="font:SmallestSystemFont" />
+    <MarkupGrid id="rail" translation="[60, 120]" itemComponentName="TileItem" itemSize="[380, 84]" itemSpacing="[0, 12]" numColumns="1" numRows="9" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+
+    <!-- Center: todos -->
+    <Label id="listName" translation="[500, 48]" width="760" color="#E6EEFF" text="Todos" font="font:MediumBoldSystemFont" />
+    <Label id="listCount" translation="[500, 104]" width="900" color="#8FA6CC" text="" font="font:SmallestSystemFont" />
+    <Label id="listTabs" translation="[1260, 62]" width="140" horizAlign="right" color="#8FA6CC" text="" font="font:SmallestSystemFont" />
+    <MarkupGrid id="todos" translation="[500, 150]" itemComponentName="TodoItem" itemSize="[900, 92]" itemSpacing="[0, 10]" numColumns="1" numRows="8" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+    <Label id="empty" translation="[500, 400]" width="900" horizAlign="center" color="#8FA6CC" text="" visible="false" font="font:MediumSystemFont" />
+    <Label id="hint" translation="[500, 1000]" width="900" color="#5F76A3" text="OK toggle done   ·   * details   ·   play/pause next list   ·   replay refresh" font="font:SmallestSystemFont" />
+
+    <!-- Right: clock + notes -->
+    <Label id="clock" translation="[1460, 30]" width="400" horizAlign="left" color="#E6EEFF" text="--:--" font="font:LargeBoldSystemFont" />
+    <Label id="ampm" translation="[1460, 160]" width="400" color="#8FA6CC" text="" font="font:MediumBoldSystemFont" />
+    <Label id="date" translation="[1460, 200]" width="400" wrap="true" color="#8FA6CC" text="" font="font:MediumSystemFont" />
+    <Rectangle id="notesPanel" translation="[1460, 290]" width="400" height="690" color="#152D5A" />
+    <Rectangle id="notesFocus" translation="[1460, 290]" width="400" height="690" color="#4C8DFF" visible="false" />
+    <Rectangle id="notesInner" translation="[1464, 294]" width="392" height="682" color="#152D5A" />
+    <Label id="notesTitle" translation="[1486, 308]" color="#4C8DFF" text="NOTES" font="font:MediumBoldSystemFont" />
+    <ScrollableText id="notes" translation="[1486, 350]" width="352" height="610" color="#E6EEFF" text="" font="font:MediumSystemFont" />
+
+    <Label id="status" translation="[60, 1010]" width="420" color="#5F76A3" text="" font="font:SmallestSystemFont" />
+    <Label id="toast" translation="[1460, 1000]" width="400" horizAlign="right" color="#4C8DFF" text="" font="font:SmallestSystemFont" />
+
     <Timer id="clockTimer" repeat="true" duration="1" />
+    <Timer id="refreshTimer" repeat="true" duration="15" />
+    <Timer id="tilesTimer" repeat="true" duration="300" />
+    <Timer id="toastTimer" repeat="false" duration="3" />
   </children>
 </component>

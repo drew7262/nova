@@ -111,10 +111,11 @@ type DeviceInfo struct {
 }
 
 type App struct {
-	ID      string `xml:"id,attr" json:"id"`
-	Type    string `xml:"type,attr" json:"type"`
-	Version string `xml:"version,attr" json:"version"`
-	Name    string `xml:",chardata" json:"name"`
+	ID         string `xml:"id,attr" json:"id"`
+	Type       string `xml:"type,attr" json:"type"`
+	Version    string `xml:"version,attr" json:"version"`
+	UILocation string `xml:"ui-location,attr" json:"ui_location,omitempty"`
+	Name       string `xml:",chardata" json:"name"`
 }
 
 type apps struct {
@@ -127,8 +128,19 @@ type ActiveApp struct {
 }
 
 // IsHome reports whether the active app is the Roku home screen (or nothing).
+// Roku OS 15 reports the home screen as id "native-ui" / "Native UI" with
+// ui-location="home"; older builds use type="home" (id 562859) or an empty app
+// named "Roku".
 func (a ActiveApp) IsHome() bool {
-	return a.App.Type == "home" || a.App.ID == "" || strings.EqualFold(a.App.Name, "Roku")
+	switch {
+	case a.App.UILocation == "home":
+		return true
+	case a.App.Type == "home", a.App.ID == "", a.App.ID == "native-ui", a.App.ID == "562859":
+		return true
+	case strings.EqualFold(a.App.Name, "Roku"):
+		return true
+	}
+	return false
 }
 
 // ---- queries ----

@@ -11,5 +11,6 @@
     <!-- { code, body, json, error, tag, ms } -->
     <field id="response" type="assocarray" />
   </interface>
+  <script type="text/brightscript" uri="pkg:/source/NovaHttp.brs" />
   <script type="text/brightscript" uri="pkg:/components/HttpTask.brs" />
 </component>

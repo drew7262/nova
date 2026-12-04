@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="TodoItem" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="onContent" />
+    <field id="itemHasFocus" type="boolean" onChange="onFocus" />
+    <field id="gridHasFocus" type="boolean" onChange="onFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/NovaConfig.brs" />
+  <script type="text/brightscript" uri="pkg:/components/TodoItem.brs" />
+  <children>
+    <Rectangle id="bg" width="900" height="92" color="#152D5A" />
+    <Rectangle id="box" translation="[24, 26]" width="40" height="40" color="#4C8DFF" />
+    <Rectangle id="boxInner" translation="[28, 30]" width="32" height="32" color="#152D5A" />
+    <Label id="check" translation="[24, 26]" width="40" height="40" horizAlign="center" vertAlign="center" color="#061126" text="" font="font:MediumBoldSystemFont" />
+    <Label id="title" translation="[90, 10]" width="780" height="48" vertAlign="center" color="#E6EEFF" font="font:MediumSystemFont" />
+    <Label id="meta" translation="[90, 56]" width="780" height="28" color="#8FA6CC" font="font:SmallestSystemFont" />
+    <Rectangle id="prio" translation="[886, 0]" width="14" height="92" color="#FF8E8E" visible="false" />
+  </children>
+</component>

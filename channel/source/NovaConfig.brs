@@ -32,3 +32,9 @@ sub NovaResetConfig()
     reg.Delete("token")
     reg.Flush()
 end sub
+
+' Resize a label that uses a system font ("font:MediumSystemFont" etc).
+sub NovaFontSize(node as Object, size as Integer)
+    if node = invalid or node.font = invalid then return
+    node.font.size = size
+end sub
